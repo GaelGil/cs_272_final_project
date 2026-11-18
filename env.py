@@ -39,23 +39,13 @@ def draw_intentions(env, surface):
 
 
 def enable_intention_overlay(env):
-    # The viewer calls this for every frame, including frames inside env.step().
-    font = pygame.font.Font(None, 28)
 
     def draw_overlay(panel, surface):
         draw_intentions(env, surface)
-        panel.fill((25, 25, 25))
-        for row, (text, color) in enumerate(
-            [
-                ("Destination directions", (255, 255, 255)),
-                ("Red: controlled vehicle", (255, 0, 0)),
-                ("Yellow: other traffic", (255, 255, 0)),
-                ("Arrows point toward each destination.", (220, 220, 220)),
-            ]
-        ):
-            panel.blit(font.render(text, True, color), (20, 20 + row * 36))
 
-    env.unwrapped.viewer.set_agent_display(draw_overlay)
+    viewer = env.unwrapped.viewer
+    viewer.env.unwrapped.viewer.set_agent_display(draw_overlay)
+    viewer.screen = pygame.display.set_mode(viewer.sim_surface.get_size())
     env.render()
 
 
