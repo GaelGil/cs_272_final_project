@@ -9,13 +9,36 @@ gym.register_envs(
 )
 
 
+def get_vehicle_action(vehicle) -> tuple[float, float]:
+    """https://highway-env.farama.org/dynamics/vehicle/behavior/"""
+    acceleration = vehicle.action["acceleration"]
+    steering = vehicle.action["steering"]
+
+    # if acceleration < 0.2:
+    #     speed = "SLOW"
+    # elif acceleration > 0.2:
+    #     speed = "FAST"
+    # else:
+    #     speed = "NEUTRAL"
+
+    # if steering > 0.05:
+    #     direction = "RIGHT"
+    # elif steering > 0.05:
+    #     direction = "LEFT"
+    # else:
+    #     direction = "NEUTRAL"
+
+    return acceleration, steering
+
+
 def draw_intentions(env, surface):
     base_env = env.unwrapped
     for vehicle in base_env.road.vehicles:
         start = surface.vec2pix(vehicle.position)
-        direction = vehicle.destination_direction
-        if not direction.any():
-            continue
+        speed, direction = get_vehicle_action(vehicle=vehicle)
+        # direction = vehicle.destination_direction
+        # if not direction.any():
+        #     continue
         end_world = vehicle.position + direction * 10
         end = surface.vec2pix(end_world)
         color = (255, 0, 0) if vehicle is base_env.vehicle else (255, 255, 0)
@@ -24,7 +47,7 @@ def draw_intentions(env, surface):
         )
 
         angle = math.atan2(end[1] - start[1], end[0] - start[0])
-        arrow_size = 12
+        arrow_size = speed
         left = (
             end[0] - arrow_size * math.cos(angle - math.pi / 6),
             end[1] - arrow_size * math.sin(angle - math.pi / 6),
