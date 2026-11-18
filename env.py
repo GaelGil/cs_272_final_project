@@ -2,6 +2,7 @@ import math
 
 import gymnasium as gym
 import highway_env
+import numpy as np
 import pygame
 
 gym.register_envs(
@@ -9,45 +10,32 @@ gym.register_envs(
 )
 
 
-def get_vehicle_action(vehicle) -> tuple[float, float]:
+def get_vehicle_intetion(vehicle) -> tuple:
     """https://highway-env.farama.org/dynamics/vehicle/behavior/"""
     acceleration = vehicle.action["acceleration"]
     steering = vehicle.action["steering"]
-
-    # if acceleration < 0.2:
-    #     speed = "SLOW"
-    # elif acceleration > 0.2:
-    #     speed = "FAST"
-    # else:
-    #     speed = "NEUTRAL"
-
-    # if steering > 0.05:
-    #     direction = "RIGHT"
-    # elif steering > 0.05:
-    #     direction = "LEFT"
-    # else:
-    #     direction = "NEUTRAL"
-
-    return acceleration, steering
+    speed = vehicle.speed
+    angle = vehicle.heading + steering
+    direction = np.array([math.cos(angle), math.sin(angle)])
+    if acceleration < -0.2:
+        direction = -direction
+    return acceleration, direction, speed
 
 
 def draw_intentions(env, surface):
     base_env = env.unwrapped
     for vehicle in base_env.road.vehicles:
         start = surface.vec2pix(vehicle.position)
-        speed, direction = get_vehicle_action(vehicle=vehicle)
-        # direction = vehicle.destination_direction
-        # if not direction.any():
-        #     continue
-        end_world = vehicle.position + direction * 10
+        accel, direction, _ = get_vehicle_intetion(vehicle=vehicle)
+        end_world = vehicle.position + direction * abs(accel * 2)
         end = surface.vec2pix(end_world)
         color = (255, 0, 0) if vehicle is base_env.vehicle else (255, 255, 0)
         pygame.draw.line(
             surface=surface, color=color, start_pos=start, end_pos=end, width=4
         )
 
-        angle = math.atan2(end[1] - start[1], end[0] - start[0])
-        arrow_size = speed
+        angle = np.arctan2(end[1] - start[1], end[0] - start[0])
+        arrow_size = 10
         left = (
             end[0] - arrow_size * math.cos(angle - math.pi / 6),
             end[1] - arrow_size * math.sin(angle - math.pi / 6),
@@ -86,18 +74,13 @@ env = gym.make(
     render_mode="human",
 )
 
-# Reset the environment to generate the first observation
 obs, info = env.reset()
 enable_intention_overlay(env)
 for _ in range(1000):
-    # this is where you would insert your policy
     action = env.action_space.sample()
 
-    # step (transition) through the environment with the action
-    # receiving the next observation, reward and if the episode has terminated or truncated
     obs, reward, terminated, truncated, info = env.step(action)
 
-    # If the episode has ended then we can reset to start a new episode
     if terminated or truncated:
         obs, info = env.reset()
 
