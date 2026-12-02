@@ -161,6 +161,13 @@ ENV/
 env.bak/
 venv.bak/
 
+# we werent tracking the env lol
+!env/
+env/*
+!env/__init__.py
+!env/intersection.py
+!env/demo.py
+
 # Spyder project settings
 .spyderproject
 .spyproject
