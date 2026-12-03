@@ -6,6 +6,7 @@ import gymnasium as gym
 import highway_env
 import numpy as np
 import pygame
+from highway_env.envs.common.graphics import EnvViewer
 from highway_env.envs.intersection_env import IntersectionEnv
 from highway_env.vehicle.kinematics import Vehicle
 
@@ -13,7 +14,7 @@ gym.register_envs(highway_env)
 
 
 class CustomEnv(IntersectionEnv):
-    """HighwayEnv intersection with optional visual intent messages."""
+    """our custom env with intent arrows"""
 
     @classmethod
     def default_config(cls):
@@ -26,18 +27,15 @@ class CustomEnv(IntersectionEnv):
                 "traffic_speed_min": 2.0,
                 "traffic_speed_max": 10.0,
                 "draw_intentions": True,
-                "intent_overlay_mode": "all",  # none, requested, all
+                "scaling": 5.5,
                 "intent_arrow_length": 12.0,
-                "intent_destination_tilt": 0.2,
-                "intent_lookahead_seconds": 2.0,
-                "max_requestable_vehicles": 4,
+                "intent_destination_tilt": 0.2,  # tilt slightly in the intended destination
+                "max_requestable_vehicles": 10,
             }
         )
         return config
 
     def __init__(self, config=None, render_mode="human"):
-        self._pending_request = 0
-        self._requested_vehicle = None
         super().__init__(config=config, render_mode=render_mode)
 
     def _spawn_vehicle(self, *args, **kwargs):
@@ -61,43 +59,59 @@ class CustomEnv(IntersectionEnv):
 
     def _reset(self):
         """reset the env"""
-        self._pending_request = 0
-        self._requested_vehicle = None
+        self._request = None
         super()._reset()
 
     def _requestable_vehicles(self):
-        """
-        list of requestable vehicles
-        """
-        vehicles = [v for v in self.road.vehicles if v is not self.vehicle]
-        vehicles.sort(key=lambda v: np.linalg.norm(v.position - self.vehicle.position))
-        return vehicles[: self.config["max_requestable_vehicles"]]
+        visible = self.road.close_vehicles_to(
+            self.vehicle, self.PERCEPTION_DISTANCE, see_behind=False, sort=False
+        )
+        surface = self.viewer.sim_surface if self.viewer else None
+        center = (
+            surface.centering_position if surface else self.config["centering_position"]
+        )
+        scale = surface.scaling if surface else self.config["scaling"]
+        size = (
+            np.array([self.config["screen_width"], self.config["screen_height"]])
+            / scale
+        )
+        camera = self.viewer.window_position() if self.viewer else self.vehicle.position
+        lower = camera - size * center
+        upper = lower + size
+        visible = [
+            v for v in visible if np.all((lower <= v.position) & (v.position < upper))
+        ]
+        visible.sort(key=lambda v: np.linalg.norm(v.position - self.vehicle.position))
+        return visible[: self.config["max_requestable_vehicles"]]
 
-    def request_intent(self, target: int = 0) -> None:
-        """request a nearest-vehicle slot before the next driving step."""
-        self._pending_request = max(0, int(target))
+    def request_intent(self, target: int = 0) -> str | None:
+        """request intent of nearest vehicle"""
+        cars = self._requestable_vehicles()
+        if len(cars) <= 0:
+            return None
+        if 0 >= target >= self.config["max_requestable_vehicles"]:
+            raise ValueError(f"Invalid request target {target}")
+        if target == 0:
+            return None
+        target = min(target, len(cars))
+
+        car = cars[target - 1]
+        reply = self._intent(car)
+        self._request = (target, car, reply)
+        if self.viewer is not None:
+            self.render()
+
+        return reply
 
     def step(self, action):
-        """
-        basic step function
-        """
-        vehicles = self._requestable_vehicles()
-        target_index = self._pending_request - 1
-        requested = (
-            vehicles[target_index] if 0 <= target_index < len(vehicles) else None
-        )
-        self._requested_vehicle = None
-        self._pending_request = 0
-
+        target, _, reply = self._request or (0, None, None)
+        self._request = None
         obs, reward, terminated, truncated, info = super().step(action)
-        if requested in self.road.vehicles:
-            self._requested_vehicle = requested
-        info["requested_vehicle_intent"] = self._intent(self._requested_vehicle)
-        info["request_target"] = (
-            target_index + 1 if self._requested_vehicle is not None else 0
+        info.update(
+            request_target=target,
+            requested_vehicle_intent=reply,
+            cars_asked=int(target != 0),
         )
-        if self.render_mode == "human":
-            self.render()
         return obs, reward, terminated, truncated, info
 
     def _intent(self, vehicle: Vehicle | None) -> str | None:
@@ -122,11 +136,6 @@ class CustomEnv(IntersectionEnv):
             )
             if connection is None:
                 return None
-            longitudinal, _ = vehicle.lane.local_coordinates(vehicle.position)
-            remaining = vehicle.lane.length - longitudinal
-            lookahead = max(vehicle.speed, 0) * self.config["intent_lookahead_seconds"]
-            if remaining > lookahead:
-                return "proceed"
             lane_from, lane_to, _ = connection
 
         if lane_from.startswith("ir") and lane_to.startswith("il"):
@@ -135,18 +144,16 @@ class CustomEnv(IntersectionEnv):
         return None
 
     def _overlay_vehicles(self):
-        if not self.config["draw_intentions"]:
-            return []
-        if self.config["intent_overlay_mode"] == "all":
-            return [v for v in self.road.vehicles if v is not self.vehicle]
-        if (
-            self.config["intent_overlay_mode"] == "requested"
-            and self._requested_vehicle in self.road.vehicles
-        ):
-            return [self._requested_vehicle]
-        return []
+        return (
+            [self._request[1]]
+            if self._request and self.config["draw_intentions"]
+            else []
+        )
 
     def render(self):
+        if self.render_mode == "rgb_array" and self.viewer is None:
+            self.viewer = EnvViewer(self)
+            self.viewer.enabled = True
         image = super().render()
         if self.viewer is None:
             return image
