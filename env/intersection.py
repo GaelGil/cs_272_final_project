@@ -63,6 +63,7 @@ class CustomEnv(IntersectionEnv):
         super()._reset()
 
     def _requestable_vehicles(self):
+        """which cars are in the screen, those are requestable"""
         visible = self.road.close_vehicles_to(
             self.vehicle, self.PERCEPTION_DISTANCE, see_behind=False, sort=False
         )
@@ -90,11 +91,12 @@ class CustomEnv(IntersectionEnv):
         if len(cars) <= 0:
             return None
         if 0 >= target >= self.config["max_requestable_vehicles"]:
-            raise ValueError(f"Invalid request target {target}")
+            return None
         if target == 0:
             return None
-        target = min(target, len(cars))
-
+        target = min(
+            target, len(cars)
+        )  # if cars are num request is greater than elgible just use eligble
         car = cars[target - 1]
         reply = self._intent(car)
         self._request = (target, car, reply)

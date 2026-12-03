@@ -18,8 +18,7 @@ def main():
     environment.reset(seed=7)
 
     for step in range(1000):
-        re = environment.request_intent(10)  # request 10 eligible cars every step
-        print(f"RE: {re}")
+        environment.request_intent(10)  # request 10 eligible cars every step
         _, _, terminated, truncated, _ = environment.step(
             np.asarray(environment.action_space.sample())
         )
