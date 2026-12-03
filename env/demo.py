@@ -23,10 +23,11 @@ def main():
     environment.reset(seed=7)
 
     for step in range(1000):
-        environment.request_intent(1 if step % 12 == 0 else 0)
-        _, _, terminated, truncated, _ = environment.step(
-            np.asarray(environment.action_space.sample())
-        )
+        action = {
+            "drive": environment.np_random.integers(3),
+            "request": 1 if step % 12 == 0 else 0,
+        }
+        _, _, terminated, truncated, _ = environment.step(action)
         if terminated or truncated:
             environment.reset(seed=step + 8)
         time.sleep(0.03)

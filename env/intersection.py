@@ -31,6 +31,7 @@ class CustomEnv(IntersectionEnv):
                 "intent_destination_tilt": 0.2,
                 "intent_lookahead_seconds": 2.0,
                 "max_requestable_vehicles": 4,
+                "request_cost": 0.05,
             }
         )
         return config
@@ -38,7 +39,27 @@ class CustomEnv(IntersectionEnv):
     def __init__(self, config=None, render_mode="human"):
         self._pending_request = 0
         self._requested_vehicle = None
+        self._replies = {}
         super().__init__(config=config, render_mode=render_mode)
+
+    def define_spaces(self):
+        """drive actions * request choices and obs + message"""
+        super().define_spaces()
+        self.num_prox_cars = int(
+            self.config["max_requestable_vehicles"]
+        )  # 4 nearest cars
+        self.action_space = gym.spaces.Dict(
+            {
+                "drive": self.action_space,
+                "request": gym.spaces.Discrete(self.num_prox_cars + 1),
+            }
+        )
+        self.observation_space = gym.spaces.Dict(
+            {
+                "obs": self.observation_space,
+                "msg": gym.spaces.Box(0.0, 1.0, (self.num_prox_cars, 5), np.float32),
+            }
+        )
 
     def _spawn_vehicle(self, *args, **kwargs):
         """spawn a car and set its speed accordingly to env"""
@@ -59,11 +80,13 @@ class CustomEnv(IntersectionEnv):
         vehicle.target_speed = vehicle.speed
         return vehicle
 
-    def _reset(self):
-        """reset the env"""
+    def reset(self, **kwargs):
+        """reset the env and return obs + message"""
         self._pending_request = 0
         self._requested_vehicle = None
-        super()._reset()
+        self._replies = {}
+        obs, info = super().reset(**kwargs)
+        return {"obs": obs, "msg": self._messages()}, info
 
     def _requestable_vehicles(self):
         """
@@ -73,14 +96,25 @@ class CustomEnv(IntersectionEnv):
         vehicles.sort(key=lambda v: np.linalg.norm(v.position - self.vehicle.position))
         return vehicles[: self.config["max_requestable_vehicles"]]
 
-    def request_intent(self, target: int = 0) -> None:
-        """request a nearest-vehicle slot before the next driving step."""
-        self._pending_request = max(0, int(target))
+    def _messages(self):
+        """one row per nearest car"""
+        column = {"left": 0, "right": 1, "proceed": 2, "yield": 3}
+        msg = np.zeros((self.num_prox_cars, 5), dtype=np.float32)
+        nearest = self._requestable_vehicles()
+        for prox_car in range(self.num_prox_cars):
+            reply = (
+                self._replies.get(nearest[prox_car])
+                if prox_car < len(nearest)
+                else None
+            )
+            msg[prox_car, column.get(reply, 4)] = 1.0
+        return msg
 
     def step(self, action):
         """
         basic step function
         """
+        self._pending_request = action["request"]
         vehicles = self._requestable_vehicles()
         target_index = self._pending_request - 1
         requested = (
@@ -89,16 +123,26 @@ class CustomEnv(IntersectionEnv):
         self._requested_vehicle = None
         self._pending_request = 0
 
-        obs, reward, terminated, truncated, info = super().step(action)
+        obs, reward, terminated, truncated, info = super().step(action["drive"])
         if requested in self.road.vehicles:
             self._requested_vehicle = requested
         info["requested_vehicle_intent"] = self._intent(self._requested_vehicle)
         info["request_target"] = (
             target_index + 1 if self._requested_vehicle is not None else 0
         )
+        if self._requested_vehicle is not None:
+            self._replies[self._requested_vehicle] = info["requested_vehicle_intent"]
+        if target_index >= 0:
+            reward -= self.config["request_cost"]
         if self.render_mode == "human":
             self.render()
-        return obs, reward, terminated, truncated, info
+        return (
+            {"obs": obs, "msg": self._messages()},
+            reward,
+            terminated,
+            truncated,
+            info,
+        )
 
     def _intent(self, vehicle: Vehicle | None) -> str | None:
         """get intent"""
