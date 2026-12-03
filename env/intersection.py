@@ -31,12 +31,33 @@ class CustomEnv(IntersectionEnv):
                 "intent_arrow_length": 12.0,
                 "intent_destination_tilt": 0.2,  # tilt slightly in the intended destination
                 "max_requestable_vehicles": 10,
+                "intent_lookahead_seconds": 2.0,
+                "request_cost": 0.05,
             }
         )
         return config
 
     def __init__(self, config=None, render_mode="human"):
         super().__init__(config=config, render_mode=render_mode)
+
+    def define_spaces(self):
+        """drive actions * request choices and obs + message"""
+        super().define_spaces()
+        self.num_prox_cars = int(
+            self.config["max_requestable_vehicles"]
+        )  # 4 nearest cars
+        self.action_space = gym.spaces.Dict(
+            {
+                "drive": self.action_space,
+                "request": gym.spaces.Discrete(self.num_prox_cars + 1),
+            }
+        )
+        self.observation_space = gym.spaces.Dict(
+            {
+                "obs": self.observation_space,
+                "msg": gym.spaces.Box(0.0, 1.0, (self.num_prox_cars, 5), np.float32),
+            }
+        )
 
     def _spawn_vehicle(self, *args, **kwargs):
         """spawn a car and set its speed accordingly to env"""
