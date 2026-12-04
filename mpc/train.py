@@ -56,7 +56,7 @@ def evaluate(model, dataset):
 
 
 @torch.no_grad()
-def rollout_error(model, dataset, horizon=1):
+def rollout_error(model, dataset, horizon=3):
     device = next(model.parameters()).device
     frames, actions, rewards, targets, terminated, truncated = dataset.tensors
     starts = [
