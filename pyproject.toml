@@ -15,4 +15,6 @@ dependencies = [
     "ninjax==3.6.3",
     "optax==0.2.5",
     "portal==3.8.4",
+    "pytorchrl>=3.2.15",
+    "torch>=2.15.0",
 ]

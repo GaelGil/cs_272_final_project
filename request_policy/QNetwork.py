@@ -1,25 +1,30 @@
-import jax
-import jax.numpy as jnp
-from flax import nnx
+import torch
 from gymnasium import spaces
+from torch import nn
+from torch.nn import functional as F
 
 
-class QNetwork(nnx.Module):
-    """Standard CNN with some layer norm"""
+class QNetwork(nn.Module):
+    """our q network"""
 
-    def __init__(self, action_space: spaces.Discrete, rngs: nnx.Rngs):
-        self.conv_1 = nnx.Conv(3, 64, kernel_size=(3, 3), strides=2, rngs=rngs)
-        self.layer_norm_1 = nnx.LayerNorm(64, epsilon=0.001, rngs=rngs)
-        self.conv_2 = nnx.Conv(64, 64, kernel_size=(3, 3), rngs=rngs)
-        self.layer_norm_2 = nnx.LayerNorm(64, epsilon=0.001, rngs=rngs)
-        self.conv_3 = nnx.Conv(64, 64, kernel_size=(3, 3), rngs=rngs)
-        self.layer_norm_3 = nnx.LayerNorm(64, epsilon=0.001, rngs=rngs)
-        self.linear = nnx.Linear(64, int(action_space.n), rngs=rngs)
+    def __init__(self, action_space: spaces.Discrete):
+        super().__init__()
+        self.conv_1 = nn.Conv2d(3, 64, kernel_size=3, stride=2)
+        self.layer_norm_1 = nn.LayerNorm(64, eps=0.001)
+        self.conv_2 = nn.Conv2d(64, 64, kernel_size=3, padding=1)
+        self.layer_norm_2 = nn.LayerNorm(64, eps=0.001)
+        self.conv_3 = nn.Conv2d(64, 64, kernel_size=3, padding=1)
+        self.layer_norm_3 = nn.LayerNorm(64, eps=0.001)
+        self.linear = nn.Linear(64, int(action_space.n))
 
-    def __call__(self, observation: jax.Array):
-        """forward bassically"""
-        x = observation.astype(jnp.float32) / 255.0
-        x = jax.nn.relu(self.layer_norm_1(self.conv_1(x)))
-        x = jax.nn.relu(self.layer_norm_2(self.conv_2(x)))
-        x = jax.nn.relu(self.layer_norm_3(self.conv_3(x)))
-        return self.linear(jnp.mean(x, axis=(-3, -2)))
+    def forward(self, observation: torch.Tensor):
+        """"""
+        x = observation.float().movedim(-1, -3) / 255.0
+        x = F.pad(x, (x.shape[-1] % 2, 1, x.shape[-2] % 2, 1))
+        for conv, norm in (
+            (self.conv_1, self.layer_norm_1),
+            (self.conv_2, self.layer_norm_2),
+            (self.conv_3, self.layer_norm_3),
+        ):
+            x = F.relu(norm(conv(x).movedim(-3, -1))).movedim(-1, -3)
+        return self.linear(x.mean(dim=(-2, -1)))
