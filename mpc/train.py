@@ -38,21 +38,33 @@ def collect(env, episodes, seed):
     return TensorDataset(*(torch.from_numpy(np.stack(field)) for field in zip(*rows)))
 
 
+def image_errors(images, targets):
+    colored = targets.amax(-1) - targets.amin(-1) > 25
+    squared = (images - targets.float() / 255).square().mean(-1)
+    return squared.mean(), (squared * colored).sum() / colored.sum().clamp_min(1)
+
+
 @torch.no_grad()
 def evaluate(model, dataset):
     model.eval()
     device = next(model.parameters()).device
-    image_error = reward_error = 0.0
+    image_error = colored_error = reward_error = 0.0
     for frames, actions, rewards, targets, _, _ in DataLoader(dataset, batch_size=32):
         frames, actions, rewards, targets = (
             tensor.to(device) for tensor in (frames, actions, rewards, targets)
         )
         images, predicted_rewards = model(frames, actions)
-        image_error += F.mse_loss(images, targets.float() / 255).item() * len(frames)
+        batch_image_error, batch_colored_error = image_errors(images, targets)
+        image_error += batch_image_error.item() * len(frames)
+        colored_error += batch_colored_error.item() * len(frames)
         reward_error += F.mse_loss(predicted_rewards, rewards.float()).item() * len(
             frames
         )
-    return image_error / len(dataset), reward_error / len(dataset)
+    return (
+        image_error / len(dataset),
+        colored_error / len(dataset),
+        reward_error / len(dataset),
+    )
 
 
 @torch.no_grad()
@@ -124,16 +136,17 @@ def main():
                 tensor.to(device) for tensor in (frames, actions, rewards, targets)
             )
             images, predicted_rewards = model(frames, actions)
-            loss = F.mse_loss(images, targets.float() / 255) + F.mse_loss(
+            image_error, colored_error = image_errors(images, targets)
+            loss = image_error + 50 * colored_error + F.mse_loss(
                 predicted_rewards, rewards.float()
             )
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
             total += loss.item() * len(frames)
-        image_error, reward_error = evaluate(model, validation)
+        image_error, colored_error, reward_error = evaluate(model, validation)
         print(
-            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, reward={reward_error:.5f}",
+            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, reward={reward_error:.5f}",
             flush=True,
         )
     print(
