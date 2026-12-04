@@ -127,6 +127,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--crash-weight", type=float, default=1.0)
+    parser.add_argument("--data", type=Path, default=Path("runs/data/world_model.pt"))
     parser.add_argument("--output", type=Path, default=Path("runs/world_model"))
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
@@ -141,13 +142,38 @@ def main():
         config=train_config,
         render_mode="rgb_array",
     )
+    env._automatic_rendering = lambda: None  # Only decision frames are training data.
     try:
-        validation_episodes = max(1, args.episodes // 5)
-        training_episodes = args.episodes - validation_episodes
-        training = collect(env, training_episodes, args.seed)
-        validation = collect(env, validation_episodes, args.seed + training_episodes)
-        model = WorldModel(env.action_space["drive"].n).to(device)
         env_config = dict(env.config)
+        if args.data.is_file():
+            cached = torch.load(args.data, map_location="cpu", weights_only=True)
+            if (
+                cached["env_config"] != env_config
+                or cached["episodes"] != args.episodes
+                or cached["seed"] != args.seed
+            ):
+                parser.error(f"cached data settings differ: {args.data}; choose another --data path")
+            training = TensorDataset(*cached["training"])
+            validation = TensorDataset(*cached["validation"])
+            print(f"loaded episodes from {args.data}", flush=True)
+        else:
+            validation_episodes = max(1, args.episodes // 5)
+            training_episodes = args.episodes - validation_episodes
+            training = collect(env, training_episodes, args.seed)
+            validation = collect(env, validation_episodes, args.seed + training_episodes)
+            args.data.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(
+                {
+                    "env_config": env_config,
+                    "episodes": args.episodes,
+                    "seed": args.seed,
+                    "training": training.tensors,
+                    "validation": validation.tensors,
+                },
+                args.data,
+            )
+            print(f"saved episodes to {args.data}", flush=True)
+        model = WorldModel(env.action_space["drive"].n).to(device)
     finally:
         env.close()
     print(
