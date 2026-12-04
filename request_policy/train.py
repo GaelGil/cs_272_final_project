@@ -80,7 +80,7 @@ def main():
         parser.error(f"world model checkpoint not found: {args.checkpoint}")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
-    env_config = train_config[0] | {"request_cost": args.request_cost}
+    env_config = train_config | {"request_cost": args.request_cost}
 
     env = CustomEnv(
         config=env_config,
