@@ -188,6 +188,7 @@ class DQN:
             _frame(next_image),
             bool(terminated),
         )
+
         self.replay_buffer.append(transition)
         self._on_step()
         if (
