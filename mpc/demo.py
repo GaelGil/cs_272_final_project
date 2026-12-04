@@ -9,16 +9,18 @@ from env.intersection import CustomEnv
 from mpc.planner import Planner
 from mpc.train import frame
 from mpc.world_model import WorldModel
+from request_policy.DQN import DQN
 
 
 def main():
     config = {
         "checkpoint": Path("runs/world_model/world_model.pt"),
+        "request_checkpoint": Path("runs/request_policy/dqn.pt"),
         "episodes": 5,
         "seed": 7,
         "horizon": 3,
         "num_sequences": 256,
-        "requests": "random",  # random, closest, none
+        "requests": "dqn",  # random, closest, none, dqn
     }
 
     if not config["checkpoint"].is_file():
@@ -61,18 +63,29 @@ def main():
     try:
         if env.action_space["drive"].n != model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
+        dqn = None
+        if config["requests"] == "dqn":
+            request_checkpoint = torch.load(
+                config["request_checkpoint"], map_location="cpu", weights_only=True
+            )
+            dqn = DQN(env.action_space["request"], seed=config["seed"])
+            dqn.q_net.load_state_dict(request_checkpoint["model"])
+            dqn.q_net.eval()
         for episode in range(config["episodes"]):
             env.reset(seed=config["seed"] + episode)
             previous = current = frame(env)
             total_reward = 0.0
             steps = requests = 0
             while True:
-                count = len(env._requestable_vehicles())
-                target = (
-                    int(rng.integers(count + 1))
-                    if config["requests"] == "random"
-                    else int(config["requests"] == "closest" and count > 0)
-                )
+                if dqn is not None:
+                    target, _ = dqn.predict(current, deterministic=True)
+                else:
+                    count = len(env._requestable_vehicles())
+                    target = (
+                        int(rng.integers(count + 1))
+                        if config["requests"] == "random"
+                        else int(config["requests"] == "closest" and count > 0)
+                    )
                 env.request_intent(target)
                 action = planner.predict(np.stack((previous, frame(env))))
                 _, reward, terminated, truncated, info = env.step(action)
