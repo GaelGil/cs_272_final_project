@@ -13,7 +13,7 @@ class WorldModel(nn.Module):
             nn.Conv2d(32, 64, 3, stride=2, padding=1),
             nn.ReLU(),
             nn.Conv2d(64, 64, 3, stride=2, padding=1),
-            nn.ReLU(),
+            nn.LeakyReLU(0.01),
             nn.Flatten(),
             nn.Linear(64 * 11 * 11, latent_dim),
         )

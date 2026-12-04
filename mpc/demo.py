@@ -15,7 +15,7 @@ from request_policy.DQN import DQN
 
 def main():
     config = {
-        "checkpoint": Path("runs/world_model/world_model.pt"),
+        "checkpoint": Path("runs/updated_model/world_model.pt"),
         "request_checkpoint": Path("runs/request_policy/dqn.pt"),
         "episodes": 10,
         "seed": 7,
