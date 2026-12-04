@@ -150,7 +150,10 @@ def main():
         f"crashes={training.tensors[-1].sum().item()} train, {validation.tensors[-1].sum().item()} validation",
         flush=True,
     )
+    args.output.mkdir(parents=True, exist_ok=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    best_reward_error = float("inf")
+    best_epoch = 0
     for epoch in range(args.epochs):
         model.train()
         total = 0.0
@@ -190,6 +193,29 @@ def main():
             f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, current colored={current_colored_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}",
             flush=True,
         )
+        if best_epoch == 0 or reward_error < best_reward_error:
+            best_reward_error = reward_error
+            best_epoch = epoch + 1
+            torch.save(
+                {
+                    "model": model.state_dict(),
+                    "config": {
+                        "num_actions": model.num_actions,
+                        "latent_dim": 128,
+                        "image_size": 84,
+                        "frames": 2,
+                    },
+                    "seed": args.seed,
+                    "epoch": best_epoch,
+                    "validation_reward_mse": best_reward_error,
+                },
+                args.output / "world_model.pt",
+            )
+    print(f"best epoch={best_epoch}, validation reward={best_reward_error:.5f}")
+    checkpoint = torch.load(
+        args.output / "world_model.pt", map_location=device, weights_only=True
+    )
+    model.load_state_dict(checkpoint["model"])
     print(
         f"three step validation mse (image, reward): {rollout_error(model, validation)}"
     )
@@ -207,20 +233,6 @@ def main():
             f"validation latent std={latents.std(dim=0, unbiased=False).mean().item():.6g}, "
             f"reward std by action={reward_stds}"
         )
-    args.output.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "model": model.state_dict(),
-            "config": {
-                "num_actions": model.num_actions,
-                "latent_dim": 128,
-                "image_size": 84,
-                "frames": 2,
-            },
-            "seed": args.seed,
-        },
-        args.output / "world_model.pt",
-    )
     with torch.no_grad():
         indices = torch.linspace(0, len(validation) - 1, min(5, len(validation))).long()
         predictions, _ = model(
