@@ -8,6 +8,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, TensorDataset
 
 from env.intersection import CustomEnv
+from env_config import train_config
 from mpc.world_model import WorldModel
 
 
@@ -55,7 +56,7 @@ def evaluate(model, dataset):
 
 
 @torch.no_grad()
-def rollout_error(model, dataset, horizon=3):
+def rollout_error(model, dataset, horizon=1):
     device = next(model.parameters()).device
     frames, actions, rewards, targets, terminated, truncated = dataset.tensors
     starts = [
@@ -97,21 +98,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     # our training env
     env = CustomEnv(
-        config={
-            "offscreen_rendering": True,
-            "traffic_speed_mean": 8.0,
-            "traffic_speed_std": 1.0,
-            "traffic_speed_min": 2.0,
-            "traffic_speed_max": 10.0,
-            "draw_intentions": True,
-            "scaling": 5.5,
-            "initial_vehicle_count": 15,
-            "intent_arrow_length": 12.0,
-            "intent_destination_tilt": 0.2,
-            "max_requestable_vehicles": 10,
-            "intent_lookahead_seconds": 2.0,
-            "request_cost": 0.05,
-        },
+        config=train_config,
         render_mode="rgb_array",
     )
     try:

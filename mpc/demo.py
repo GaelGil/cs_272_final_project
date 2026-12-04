@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from env.intersection import CustomEnv
+from env_config import train_config
 from mpc.planner import Planner
 from mpc.train import frame
 from mpc.world_model import WorldModel
@@ -16,11 +17,11 @@ def main():
     config = {
         "checkpoint": Path("runs/world_model/world_model.pt"),
         "request_checkpoint": Path("runs/request_policy/dqn.pt"),
-        "episodes": 5,
+        "episodes": 10,
         "seed": 7,
         "horizon": 3,
         "num_sequences": 256,
-        "requests": "dqn",  # random, closest, none, dqn
+        "requests": "none",  # random, closest, none, dqn
     }
 
     if not config["checkpoint"].is_file():
@@ -43,21 +44,7 @@ def main():
         model, horizon=config["horizon"], num_sequences=config["num_sequences"]
     )
     env = CustomEnv(
-        config={
-            "initial_vehicle_count": 40,
-            "traffic_speed_mean": 8.0,
-            "traffic_speed_std": 1.0,
-            "traffic_speed_min": 2.0,
-            "traffic_speed_max": 10.0,
-            "draw_intentions": True,
-            "scaling": 5.5,
-            "intent_arrow_length": 12.0,
-            "intent_destination_tilt": 0.2,
-            "max_requestable_vehicles": 10,
-            "intent_lookahead_seconds": 2.0,
-            "request_cost": 0.05,
-            "destination": None,
-        },
+        config=train_config,
         render_mode="human",
     )
     try:

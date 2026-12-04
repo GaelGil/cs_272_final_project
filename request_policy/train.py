@@ -8,6 +8,7 @@ from gymnasium import spaces
 from PIL import Image
 
 from env.intersection import CustomEnv
+from env_config import train_config
 from mpc.planner import Planner
 from mpc.world_model import WorldModel
 from request_policy.DQN import DQN
@@ -79,23 +80,10 @@ def main():
         parser.error(f"world model checkpoint not found: {args.checkpoint}")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
+    env_config = train_config[0] | {"request_cost": args.request_cost}
 
     env = CustomEnv(
-        config={
-            "offscreen_rendering": True,
-            "traffic_speed_mean": 8.0,
-            "traffic_speed_std": 1.0,
-            "traffic_speed_min": 2.0,
-            "traffic_speed_max": 10.0,
-            "draw_intentions": True,
-            "scaling": 5.5,
-            "initial_vehicle_count": 15,
-            "intent_arrow_length": 12.0,
-            "intent_destination_tilt": 0.2,
-            "max_requestable_vehicles": 10,
-            "intent_lookahead_seconds": 2.0,
-            "request_cost": args.request_cost,
-        },
+        config=env_config,
         render_mode="rgb_array",
     )
     request_action_space = spaces.Discrete(env.config["max_requestable_vehicles"] + 1)
