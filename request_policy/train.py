@@ -4,11 +4,11 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
 from gymnasium import spaces
+from PIL import Image
 
 from env.intersection import CustomEnv
-from request_policy.dqn import DQN
+from request_policy.DQN import DQN
 
 
 def frame(env):
