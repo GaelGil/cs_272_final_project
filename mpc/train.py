@@ -40,8 +40,12 @@ def collect(env, episodes, seed):
 @torch.no_grad()
 def evaluate(model, dataset):
     model.eval()
+    device = next(model.parameters()).device
     image_error = reward_error = 0.0
     for frames, actions, rewards, targets, _, _ in DataLoader(dataset, batch_size=32):
+        frames, actions, rewards, targets = (
+            tensor.to(device) for tensor in (frames, actions, rewards, targets)
+        )
         images, predicted_rewards = model(frames, actions)
         image_error += F.mse_loss(images, targets.float() / 255).item() * len(frames)
         reward_error += F.mse_loss(predicted_rewards, rewards.float()).item() * len(
@@ -52,6 +56,7 @@ def evaluate(model, dataset):
 
 @torch.no_grad()
 def rollout_error(model, dataset, horizon=3):
+    device = next(model.parameters()).device
     frames, actions, rewards, targets, terminated, truncated = dataset.tensors
     starts = [
         i
@@ -63,14 +68,16 @@ def rollout_error(model, dataset, horizon=3):
     image_error = reward_error = 0.0
     for offset in range(0, len(starts), 32):
         indices = torch.tensor(starts[offset : offset + 32])
-        latent = model.encode(frames[indices])
+        latent = model.encode(frames[indices].to(device))
         for step in range(horizon):
-            latent, prediction = model.predict(latent, actions[indices + step])
+            latent, prediction = model.predict(
+                latent, actions[indices + step].to(device)
+            )
             image_error += F.mse_loss(
-                model.decode(latent), targets[indices + step].float() / 255
+                model.decode(latent), targets[indices + step].to(device).float() / 255
             ).item() * len(indices)
             reward_error += F.mse_loss(
-                prediction, rewards[indices + step].float()
+                prediction, rewards[indices + step].to(device).float()
             ).item() * len(indices)
     return image_error / (len(starts) * horizon), reward_error / (len(starts) * horizon)
 
@@ -87,6 +94,7 @@ def main():
         parser.error("need at least two episodes and one epoch")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     # our training env
     env = CustomEnv(
         config={
@@ -111,7 +119,7 @@ def main():
         training_episodes = args.episodes - validation_episodes
         training = collect(env, training_episodes, args.seed)
         validation = collect(env, validation_episodes, args.seed + training_episodes)
-        model = WorldModel(env.action_space["drive"].n)
+        model = WorldModel(env.action_space["drive"].n).to(device)
     finally:
         env.close()
     print(
@@ -125,6 +133,9 @@ def main():
         for frames, actions, rewards, targets, _, _ in DataLoader(
             training, batch_size=32, shuffle=True
         ):
+            frames, actions, rewards, targets = (
+                tensor.to(device) for tensor in (frames, actions, rewards, targets)
+            )
             images, predicted_rewards = model(frames, actions)
             loss = F.mse_loss(images, targets.float() / 255) + F.mse_loss(
                 predicted_rewards, rewards.float()
@@ -158,14 +169,15 @@ def main():
     with torch.no_grad():
         indices = torch.linspace(0, len(validation) - 1, min(5, len(validation))).long()
         predictions, _ = model(
-            validation.tensors[0][indices], validation.tensors[1][indices]
+            validation.tensors[0][indices].to(device),
+            validation.tensors[1][indices].to(device),
         )
         for index, predicted, actual in zip(
             indices.tolist(), predictions, validation.tensors[3][indices]
         ):
             pair = np.concatenate(
                 (
-                    (predicted.clamp(0, 1).numpy() * 255).astype(np.uint8),
+                    (predicted.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8),
                     actual.numpy(),
                 ),
                 axis=1,
