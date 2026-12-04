@@ -44,7 +44,7 @@ def main():
         model, horizon=config["horizon"], num_sequences=config["num_sequences"]
     )
     env = CustomEnv(
-        config=train_config,
+        config={**train_config, "offscreen_rendering": False},
         render_mode="human",
     )
     try:
