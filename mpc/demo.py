@@ -44,7 +44,7 @@ def main():
     )
     env = CustomEnv(
         config={
-            "initial_vehicle_count": 20,
+            "initial_vehicle_count": 40,
             "traffic_speed_mean": 8.0,
             "traffic_speed_std": 1.0,
             "traffic_speed_min": 2.0,

@@ -52,7 +52,7 @@ def _train_batch(
 
 
 class DQN:
-    """request policy DQN
+    """DQN choosing how many closest vehicles to query
     implemented from https://github.com/DLR-RM/stable-baselines3/blob/master/stable_baselines3/dqn/dqn.py
 
     """

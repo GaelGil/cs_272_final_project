@@ -106,35 +106,23 @@ class CustomEnv(IntersectionEnv):
         visible.sort(key=lambda v: np.linalg.norm(v.position - self.vehicle.position))
         return visible[: self.config["max_requestable_vehicles"]]
 
-    def request_intent(self, target: int = 0) -> str | None:
-        """request intent of nearest vehicle"""
-        cars = self._requestable_vehicles()
-        if len(cars) <= 0:
-            return None
-        if 0 >= target >= self.config["max_requestable_vehicles"]:
-            return None
-        if target == 0:
-            return None
-        target = min(
-            target, len(cars)
-        )  # if cars are num request is greater than elgible just use eligble
-        car = cars[target - 1]
-        reply = self._intent(car)
-        self._request = (target, car, reply)
-        if self.viewer is not None:
+    def request_intent(self, target: int = 0) -> list[str | None]:
+        """request intents from up to target closest eligible vehicles"""
+        cars = self._requestable_vehicles()[: max(0, target)]
+        self._request = [(car, self._intent(car)) for car in cars]
+        if cars and self.viewer is not None:
             self.render()
-
-        return reply
+        return [reply for _, reply in self._request]
 
     def step(self, action):
-        target, _, reply = self._request or (0, None, None)
+        requests = self._request or []
         self._request = None
         obs, reward, terminated, truncated, info = super().step(action)
-        reward -= self.config["request_cost"] * int(target != 0)
+        reward -= self.config["request_cost"] * len(requests)
         info.update(
-            request_target=target,
-            requested_vehicle_intent=reply,
-            cars_asked=int(target != 0),
+            request_target=len(requests),
+            requested_vehicle_intent=[reply for _, reply in requests],
+            cars_asked=len(requests),
         )
         return obs, reward, terminated, truncated, info
 
@@ -169,7 +157,7 @@ class CustomEnv(IntersectionEnv):
 
     def _overlay_vehicles(self):
         return (
-            [self._request[1]]
+            [car for car, _ in self._request]
             if self._request and self.config["draw_intentions"]
             else []
         )
