@@ -34,6 +34,18 @@ MANIFEST
 *.manifest
 *.spec
 
+# latex
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+
 # Installer logs
 pip-log.txt
 pip-delete-this-directory.txt
