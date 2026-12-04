@@ -8,6 +8,8 @@ from gymnasium import spaces
 from PIL import Image
 
 from env.intersection import CustomEnv
+from mpc.planner import Planner
+from mpc.world_model import WorldModel
 from request_policy.DQN import DQN
 
 
@@ -17,33 +19,26 @@ def frame(env):
     )
 
 
-def idle(env):
-    return 1
-
-
-def collect(env, dqn, driver, timesteps, request_cost, seed):
+def collect(env, dqn, planner, timesteps, seed):
     history = []
     step = 0
     episode = 0
     while step < timesteps:
         env.reset(seed=seed + episode)
-        previous = frame(env)
+        previous = current = frame(env)
         total = 0.0
-        net_total = 0.0
         requests = 0
         while True:
-            target, _ = dqn.predict(previous)
+            target, _ = dqn.predict(current)
             env.request_intent(target)
-            action = driver(env)
+            action = planner.predict(np.stack((previous, frame(env))))
             _, reward, terminated, truncated, info = env.step(action)
             following = frame(env)
-            net_reward = reward - request_cost * (target > 0)
-            dqn.observe(previous, target, net_reward, following, terminated, truncated)
+            dqn.observe(current, target, reward, following, terminated, truncated)
             total += reward
-            net_total += net_reward
-            requests += target > 0
+            requests += info["cars_asked"]
             step += 1
-            previous = following
+            previous, current = current, following
             if terminated or truncated or step >= timesteps:
                 break
         episode += 1
@@ -52,7 +47,6 @@ def collect(env, dqn, driver, timesteps, request_cost, seed):
                 "episode": episode,
                 "timestep": step,
                 "reward": total,
-                "net_reward": net_total,
                 "requests": int(requests),
                 "crashed": bool(info["crashed"]),
                 "arrived": bool(env.has_arrived(env.vehicle)),
@@ -62,7 +56,7 @@ def collect(env, dqn, driver, timesteps, request_cost, seed):
             recent = history[-10:]
             print(
                 f"Episode {episode} ({step}/{timesteps} steps): "
-                f"net_reward = {np.mean([h['net_reward'] for h in recent]):.3f}, "
+                f"reward = {np.mean([h['reward'] for h in recent]):.3f}, "
                 f"requests = {np.mean([h['requests'] for h in recent]):.1f}, "
                 f"crashed = {np.mean([h['crashed'] for h in recent]):.0%}, "
                 f"epsilon = {dqn.exploration_rate:.2f}",
@@ -75,9 +69,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timesteps", type=int, default=10000)
     parser.add_argument("--request-cost", type=float, default=0.05)
+    parser.add_argument(
+        "--checkpoint", type=Path, default=Path("runs/world_model/world_model.pt")
+    )
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--output", type=Path, default=Path("runs/request_policy"))
     args = parser.parse_args()
+    if not args.checkpoint.is_file():
+        parser.error(f"world model checkpoint not found: {args.checkpoint}")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
 
@@ -100,6 +99,14 @@ def main():
         render_mode="rgb_array",
     )
     request_action_space = spaces.Discrete(env.config["max_requestable_vehicles"] + 1)
+    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    config = checkpoint["config"]
+    if env.action_space["drive"].n != config["num_actions"]:
+        raise ValueError("checkpoint driving actions do not match the environment")
+    model = WorldModel(config["num_actions"], config["latent_dim"])
+    model.load_state_dict(checkpoint["model"])
+    model.eval()
+    planner = Planner(model)
     dqn = DQN(
         request_action_space,
         learning_starts=500,
@@ -109,7 +116,7 @@ def main():
         seed=args.seed,
     )
     try:
-        history = collect(env, dqn, idle, args.timesteps, args.request_cost, args.seed)
+        history = collect(env, dqn, planner, args.timesteps, args.seed)
     finally:
         env.close()
 
@@ -121,7 +128,7 @@ def main():
                 "num_action": int(request_action_space.n),
                 "image_size": 84,
                 "request_cost": args.request_cost,
-                "driver": "idle",
+                "driver": "mpc",
             },
             "seed": args.seed,
         },
