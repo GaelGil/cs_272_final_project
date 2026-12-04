@@ -1,11 +1,11 @@
 from collections import deque
+from copy import deepcopy
 
-import jax.numpy as jnp
 import numpy as np
-import optax
-from flax import nnx
+import torch
 from gymnasium import spaces
 from PIL import Image
+from torch.nn import functional as F
 
 from .QNetwork import QNetwork
 
@@ -18,34 +18,42 @@ def _frame(image: np.ndarray) -> np.ndarray:
     )
 
 
-@nnx.jit
+@torch.no_grad()
 def _greedy_action(q_net, frame):
-    return jnp.argmax(q_net(frame))
+    return q_net(torch.tensor(frame)).argmax().item()
 
 
-@nnx.jit
 def _train_batch(
-    optimizer, q_net_target, images, actions, rewards, next_images, terminated, gamma
+    optimizer,
+    q_net,
+    q_net_target,
+    images,
+    actions,
+    rewards,
+    next_images,
+    terminated,
+    gamma,
+    max_grad_norm,
 ):
-    next_q_values = q_net_target(next_images).max(axis=1)
-    target_q_values = jnp.where(terminated, rewards, rewards + gamma * next_q_values)
+    with torch.no_grad():
+        next_q_values = q_net_target(next_images).max(dim=1).values
+        target_q_values = torch.where(
+            terminated, rewards, rewards + gamma * next_q_values
+        )
 
-    def loss_fn(q_net):
-        current_q_values = q_net(images)
-        chosen_q_values = jnp.take_along_axis(
-            current_q_values, actions[:, None], axis=1
-        )[:, 0]
-        return optax.huber_loss(chosen_q_values, target_q_values).mean()
-
-    loss, grads = nnx.value_and_grad(loss_fn)(optimizer.model)
-    optimizer.update(grads)
-    return loss
+    current_q_values = q_net(images)
+    chosen_q_values = current_q_values.gather(1, actions.long()[:, None])[:, 0]
+    loss = F.huber_loss(chosen_q_values, target_q_values)
+    optimizer.zero_grad()
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(q_net.parameters(), max_grad_norm)
+    optimizer.step()
+    return loss.item()
 
 
 class DQN:
     """request policy DQN
     implemented from https://github.com/DLR-RM/stable-baselines3/blob/master/stable_baselines3/dqn/dqn.py
-    to flax nnx
 
     """
 
@@ -115,24 +123,22 @@ class DQN:
         self._setup_model()
 
     def _setup_model(self):
-        rngs = nnx.Rngs(int(self.rng.integers(2**31)))
-        self.q_net = QNetwork(self.action_space, rngs)
-        self.q_net_target = nnx.clone(self.q_net)
-        updates = optax.chain(
-            optax.clip_by_global_norm(self.max_grad_norm),
-            optax.adam(self.learning_rate),
+        torch.manual_seed(int(self.rng.integers(2**31)))
+        self.q_net = QNetwork(self.action_space)
+        self.q_net_target = deepcopy(self.q_net).requires_grad_(False)
+        self.optimizer = torch.optim.Adam(
+            self.q_net.parameters(), lr=self.learning_rate
         )
-        self.optimizer = nnx.Optimizer(self.q_net, updates)
 
     def _on_step(self):
         """Update exploration and the target network once per observed transition."""
         self._n_calls += 1
         if self._n_calls % self.target_update_interval == 0:
-            online = nnx.state(self.q_net, nnx.Param)
-            target = nnx.state(self.q_net_target, nnx.Param)
-            nnx.update(
-                self.q_net_target, optax.incremental_update(online, target, self.tau)
-            )
+            with torch.no_grad():
+                for online, target in zip(
+                    self.q_net.parameters(), self.q_net_target.parameters()
+                ):
+                    target.lerp_(online, self.tau)
 
         if self.exploration_steps:
             self.exploration_rate = float(
@@ -156,8 +162,15 @@ class DQN:
         for _ in range(gradient_steps):
             indices = self.rng.integers(len(self.replay_buffer), size=batch_size)
             transitions = [self.replay_buffer[i] for i in indices]
-            batch = [np.stack(field) for field in zip(*transitions)]
-            loss = _train_batch(self.optimizer, self.q_net_target, *batch, self.gamma)
+            batch = [torch.from_numpy(np.stack(field)) for field in zip(*transitions)]
+            loss = _train_batch(
+                self.optimizer,
+                self.q_net,
+                self.q_net_target,
+                *batch,
+                self.gamma,
+                self.max_grad_norm,
+            )
             losses.append(float(loss))
             self._n_updates += 1
         return float(np.mean(losses))
