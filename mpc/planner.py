@@ -1,0 +1,70 @@
+from types import SimpleNamespace
+
+import torch
+from pytorchrl.agent.algorithms.model_based.mpc_rs import MPC_RS
+from torch import nn
+
+
+class DynamicsAdapter(nn.Module):
+    """match pytorchrls column shaped actions and rewards"""
+
+    unscale = None
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def predict(self, latent, actions):
+        latent, rewards = self.model.predict(latent, actions.squeeze(-1))
+        return latent, rewards.unsqueeze(-1)
+
+
+class Planner:
+    """random shooting MPC over the world models latent states."""
+
+    def __init__(self, model, horizon=3, num_sequences=256):
+        if horizon < 1 or num_sequences < 1:
+            raise ValueError("horizon and num_sequences must be positive")
+        self.model = model
+        actor = SimpleNamespace(
+            action_type="discrete",
+            action_dims=model.num_actions,
+            n_planner=num_sequences,
+            horizon=horizon,
+            dynamics_model=DynamicsAdapter(model),
+        )
+        self.mpc = MPC_RS(
+            lr=1e-3,
+            envs=None,
+            actor=actor,
+            device=next(model.parameters()).device,
+            mb_epochs=1,
+            start_steps=0,
+            update_every=1,
+            action_noise=False,
+            max_grad_norm=1.0,
+            mini_batch_size=32,
+            num_test_episodes=1,
+            test_every=1,
+        )
+
+    @torch.no_grad()
+    def predict(self, frames):
+        """return one driving action for uint8 frames shaped
+
+        the previous frame no arrow but the current frame contains the
+        requested arrow if any.
+        call again after each environment step.
+        """
+        self.mpc.device = next(self.model.parameters()).device
+        frames = torch.as_tensor(frames, device=self.mpc.device)
+        if frames.shape != (2, 84, 84, 3):
+            raise ValueError("expected two RGB frames with shape (2, 84, 84, 3)")
+        training = self.model.training
+        self.model.eval()
+        try:
+            latent = self.model.encode(frames.unsqueeze(0))
+            action, _, _, _ = self.mpc.acting_step(latent, {}, None)
+            return int(action.item())
+        finally:
+            self.model.train(training)
