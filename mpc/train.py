@@ -29,9 +29,19 @@ def collect(env, episodes, seed):
             env.request_intent(target)
             observation = np.stack((previous, frame(env)))
             action = int(rng.integers(env.action_space["drive"].n))
-            _, reward, terminated, truncated, _ = env.step(action)
+            _, reward, terminated, truncated, info = env.step(action)
             following = frame(env)
-            rows.append((observation, action, reward, following, terminated, truncated))
+            rows.append(
+                (
+                    observation,
+                    action,
+                    reward,
+                    following,
+                    terminated,
+                    truncated,
+                    info["crashed"],
+                )
+            )
             previous, current = current, following
             if terminated or truncated:
                 break
@@ -48,29 +58,43 @@ def image_errors(images, targets):
 def evaluate(model, dataset):
     model.eval()
     device = next(model.parameters()).device
-    image_error = colored_error = reward_error = 0.0
-    for frames, actions, rewards, targets, _, _ in DataLoader(dataset, batch_size=32):
-        frames, actions, rewards, targets = (
-            tensor.to(device) for tensor in (frames, actions, rewards, targets)
+    image_error = colored_error = current_colored_error = reward_error = 0.0
+    crash_error = safe_error = 0.0
+    crash_count = safe_count = 0
+    for frames, actions, rewards, targets, _, _, crashed in DataLoader(
+        dataset, batch_size=32
+    ):
+        frames, actions, rewards, targets, crashed = (
+            tensor.to(device) for tensor in (frames, actions, rewards, targets, crashed)
         )
-        images, predicted_rewards = model(frames, actions)
+        latent = model.encode(frames)
+        next_latent, predicted_rewards = model.predict(latent, actions)
+        images = model.decode(next_latent)
         batch_image_error, batch_colored_error = image_errors(images, targets)
+        _, batch_current_colored_error = image_errors(model.decode(latent), frames[:, 1])
         image_error += batch_image_error.item() * len(frames)
         colored_error += batch_colored_error.item() * len(frames)
-        reward_error += F.mse_loss(predicted_rewards, rewards.float()).item() * len(
-            frames
-        )
+        current_colored_error += batch_current_colored_error.item() * len(frames)
+        squared_reward_error = (predicted_rewards - rewards.float()).square()
+        reward_error += squared_reward_error.sum().item()
+        crash_error += squared_reward_error[crashed].sum().item()
+        safe_error += squared_reward_error[~crashed].sum().item()
+        crash_count += crashed.sum().item()
+        safe_count += (~crashed).sum().item()
     return (
         image_error / len(dataset),
         colored_error / len(dataset),
+        current_colored_error / len(dataset),
         reward_error / len(dataset),
+        crash_error / crash_count if crash_count else float("nan"),
+        safe_error / safe_count if safe_count else float("nan"),
     )
 
 
 @torch.no_grad()
 def rollout_error(model, dataset, horizon=3):
     device = next(model.parameters()).device
-    frames, actions, rewards, targets, terminated, truncated = dataset.tensors
+    frames, actions, rewards, targets, terminated, truncated, _ = dataset.tensors
     starts = [
         i
         for i in range(len(dataset) - horizon + 1)
@@ -122,36 +146,67 @@ def main():
     finally:
         env.close()
     print(
-        f"collected {len(training)} training and {len(validation)} validation transitions",
+        f"collected {len(training)} training and {len(validation)} validation transitions; "
+        f"crashes={training.tensors[-1].sum().item()} train, {validation.tensors[-1].sum().item()} validation",
         flush=True,
     )
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     for epoch in range(args.epochs):
         model.train()
         total = 0.0
-        for frames, actions, rewards, targets, _, _ in DataLoader(
+        for frames, actions, rewards, targets, _, _, _ in DataLoader(
             training, batch_size=32, shuffle=True
         ):
             frames, actions, rewards, targets = (
                 tensor.to(device) for tensor in (frames, actions, rewards, targets)
             )
-            images, predicted_rewards = model(frames, actions)
+            latent = model.encode(frames)
+            next_latent, predicted_rewards = model.predict(latent, actions)
+            images = model.decode(next_latent)
             image_error, colored_error = image_errors(images, targets)
-            loss = image_error + 50 * colored_error + F.mse_loss(
-                predicted_rewards, rewards.float()
+            current_image_error, current_colored_error = image_errors(
+                model.decode(latent), frames[:, 1]
+            )
+            loss = (
+                image_error
+                + 50 * colored_error
+                + current_image_error
+                + 50 * current_colored_error
+                + F.mse_loss(predicted_rewards, rewards.float())
             )
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
             total += loss.item() * len(frames)
-        image_error, colored_error, reward_error = evaluate(model, validation)
+        (
+            image_error,
+            colored_error,
+            current_colored_error,
+            reward_error,
+            crash_error,
+            safe_error,
+        ) = evaluate(model, validation)
         print(
-            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, reward={reward_error:.5f}",
+            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, current colored={current_colored_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}",
             flush=True,
         )
     print(
         f"three step validation mse (image, reward): {rollout_error(model, validation)}"
     )
+    with torch.no_grad():
+        latents = model.encode(validation.tensors[0][:32].to(device))
+        reward_stds = [
+            model.predict(
+                latents, torch.full((len(latents),), action, device=device)
+            )[1]
+            .std(unbiased=False)
+            .item()
+            for action in range(model.num_actions)
+        ]
+        print(
+            f"validation latent std={latents.std(dim=0, unbiased=False).mean().item():.6g}, "
+            f"reward std by action={reward_stds}"
+        )
     args.output.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
