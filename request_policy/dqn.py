@@ -1,257 +1,199 @@
-import warnings
-from typing import Any, ClassVar, TypeVar
+from collections import deque
 
+import jax.numpy as jnp
 import numpy as np
-import torch as th
+import optax
+from flax import nnx
 from gymnasium import spaces
-from stable_baselines3.common.buffers import ReplayBuffer
-from stable_baselines3.common.off_policy_algorithm import OffPolicyAlgorithm
-from stable_baselines3.common.policies import BasePolicy
-from stable_baselines3.common.type_aliases import GymEnv, MaybeCallback, Schedule
-from stable_baselines3.common.utils import (
-    LinearSchedule,
-    get_parameters_by_name,
-    polyak_update,
-)
-from stable_baselines3.dqn.policies import (
-    CnnPolicy,
-    DQNPolicy,
-    MlpPolicy,
-    MultiInputPolicy,
-)
-from torch.nn import functional as F
+from PIL import Image
 
-from .policies import QNetwork
-
-SelfDQN = TypeVar("SelfDQN", bound="DQN")
+from .QNetwork import QNetwork
 
 
-class DQN(OffPolicyAlgorithm):
+def _frame(image: np.ndarray) -> np.ndarray:
+    if image.dtype != np.uint8 or image.ndim != 3 or image.shape[-1] != 3:
+        raise ValueError("expected a RGB image with shape (height, width, 3)")
+    return np.asarray(
+        Image.fromarray(image).resize((84, 84), Image.Resampling.BILINEAR)
+    )
+
+
+@nnx.jit
+def _greedy_action(q_net, frame):
+    return jnp.argmax(q_net(frame))
+
+
+@nnx.jit
+def _train_batch(
+    optimizer, q_net_target, images, actions, rewards, next_images, terminated, gamma
+):
+    next_q_values = q_net_target(next_images).max(axis=1)
+    target_q_values = jnp.where(terminated, rewards, rewards + gamma * next_q_values)
+
+    def loss_fn(q_net):
+        current_q_values = q_net(images)
+        chosen_q_values = jnp.take_along_axis(
+            current_q_values, actions[:, None], axis=1
+        )[:, 0]
+        return optax.huber_loss(chosen_q_values, target_q_values).mean()
+
+    loss, grads = nnx.value_and_grad(loss_fn)(optimizer.model)
+    optimizer.update(grads)
+    return loss
+
+
+class DQN:
+    """request policy DQN
+    implemented from https://github.com/DLR-RM/stable-baselines3/blob/master/stable_baselines3/dqn/dqn.py
+    to flax nnx
+
     """
-    Deep Q-Network (DQN)
-
-    Paper: https://arxiv.org/abs/1312.5602
-    Based off implementation from https://github.com/GaelGil/pa3-drl-code-reading-/blob/main/stable_baselines3/dqn/dqn.py translated into flax nnx
-
-    """
-
-    policy_aliases: ClassVar[dict[str, type[BasePolicy]]] = {
-        "MlpPolicy": MlpPolicy,
-        "CnnPolicy": CnnPolicy,
-        "MultiInputPolicy": MultiInputPolicy,
-    }
-    # Linear schedule will be defined in `_setup_model()`
-    exploration_schedule: Schedule
-    q_net: QNetwork
-    q_net_target: QNetwork
-    policy: DQNPolicy
 
     def __init__(
         self,
-        policy: str | type[DQNPolicy],
-        env: GymEnv | str,
-        learning_rate: float | Schedule = 1e-4,
-        buffer_size: int = 1_000_000,  # 1e6
+        request_action_space: spaces.Discrete,
+        learning_rate: float = 1e-4,
+        buffer_size: int = 4096,
         learning_starts: int = 100,
         batch_size: int = 32,
         tau: float = 1.0,
         gamma: float = 0.99,
-        train_freq: int | tuple[int, str] = 4,
+        train_freq: int = 4,
         gradient_steps: int = 1,
-        replay_buffer_class: type[ReplayBuffer] | None = None,
-        replay_buffer_kwargs: dict[str, Any] | None = None,
-        optimize_memory_usage: bool = False,
-        n_steps: int = 1,
         target_update_interval: int = 10000,
+        total_timesteps: int = 100000,
         exploration_fraction: float = 0.1,
         exploration_initial_eps: float = 1.0,
         exploration_final_eps: float = 0.05,
         max_grad_norm: float = 10,
-        stats_window_size: int = 100,
-        tensorboard_log: str | None = None,
-        policy_kwargs: dict[str, Any] | None = None,
-        verbose: int = 0,
         seed: int | None = None,
-        device: th.device | str = "auto",
-        _init_setup_model: bool = True,
-        q_net: QNetwork = q_net,
-        q_net_targetq: QNetwork = q_net_target,
-    ) -> None:
-        super().__init__(
-            policy,
-            env,
-            learning_rate,
-            buffer_size,
-            learning_starts,
-            batch_size,
-            tau,
-            gamma,
-            train_freq,
-            gradient_steps,
-            action_noise=None,  # No action noise
-            replay_buffer_class=replay_buffer_class,
-            replay_buffer_kwargs=replay_buffer_kwargs,
-            optimize_memory_usage=optimize_memory_usage,
-            n_steps=n_steps,
-            policy_kwargs=policy_kwargs,
-            stats_window_size=stats_window_size,
-            tensorboard_log=tensorboard_log,
-            verbose=verbose,
-            device=device,
-            seed=seed,
-            sde_support=False,
-            supported_action_spaces=(spaces.Discrete,),
-            support_multi_env=True,
-            q_net=qnet,
-            q_net_target=q_net_target,
-        )
+    ):
+        if (
+            not isinstance(request_action_space, spaces.Discrete)
+            or request_action_space.start != 0
+        ):
+            raise ValueError("Pass the zero-based Discrete request action space")
+        if not 1 <= batch_size <= buffer_size or learning_starts < 0:
+            raise ValueError(
+                "Require 1 <= batch_size <= buffer_size and learning_starts >= 0"
+            )
+        if min(train_freq, gradient_steps, target_update_interval, total_timesteps) < 1:
+            raise ValueError("Training intervals and total_timesteps must be positive")
+        if not 0 <= exploration_final_eps <= exploration_initial_eps <= 1:
+            raise ValueError(
+                "Require 0 <= exploration_final_eps <= exploration_initial_eps <= 1"
+            )
+        if (
+            not 0 <= exploration_fraction <= 1
+            or not 0 <= gamma <= 1
+            or not 0 <= tau <= 1
+        ):
+            raise ValueError(
+                "exploration_fraction, gamma and tau must be between 0 and 1"
+            )
 
+        self.action_space = request_action_space
+        self.rng = np.random.default_rng(seed)
+        self.replay_buffer = deque(maxlen=buffer_size)
+        self.learning_rate = learning_rate
+        self.learning_starts = learning_starts
+        self.batch_size = batch_size
+        self.tau = tau
+        self.gamma = gamma
+        self.train_freq = train_freq
+        self.gradient_steps = gradient_steps
+        self.target_update_interval = target_update_interval
+        self.max_grad_norm = max_grad_norm
         self.exploration_initial_eps = exploration_initial_eps
         self.exploration_final_eps = exploration_final_eps
-        self.exploration_fraction = exploration_fraction
-        self.target_update_interval = target_update_interval
-        # For updating the target network with multiple envs:
+        self.exploration_steps = total_timesteps * exploration_fraction
+        self.exploration_rate = (
+            exploration_initial_eps if self.exploration_steps else exploration_final_eps
+        )
         self._n_calls = 0
-        self.max_grad_norm = max_grad_norm
-        # "epsilon" for the epsilon-greedy exploration
-        self.exploration_rate = 0.0
+        self._n_updates = 0
+        self._setup_model()
 
-        if _init_setup_model:
-            self._setup_model()
-
-    def _setup_model(self) -> None:
-        super()._setup_model()
-        self._create_aliases()
-        # Copy running stats, see GH issue #996
-        self.batch_norm_stats = get_parameters_by_name(self.q_net, ["running_"])
-        self.batch_norm_stats_target = get_parameters_by_name(
-            self.q_net_target, ["running_"]
+    def _setup_model(self):
+        rngs = nnx.Rngs(int(self.rng.integers(2**31)))
+        self.q_net = QNetwork(self.action_space, rngs)
+        self.q_net_target = nnx.clone(self.q_net)
+        updates = optax.chain(
+            optax.clip_by_global_norm(self.max_grad_norm),
+            optax.adam(self.learning_rate),
         )
-        self.exploration_schedule = LinearSchedule(
-            self.exploration_initial_eps,
-            self.exploration_final_eps,
-            self.exploration_fraction,
-        )
+        self.optimizer = nnx.Optimizer(self.q_net, updates)
 
-        if self.n_envs > 1:
-            if self.n_envs > self.target_update_interval:
-                warnings.warn(
-                    "The number of environments used is greater than the target network "
-                    f"update interval ({self.n_envs} > {self.target_update_interval}), "
-                    "therefore the target network will be updated after each call to env.step() "
-                    f"which corresponds to {self.n_envs} steps."
-                )
-
-    def _on_step(self) -> None:
-        """
-        Update the exploration rate and target network if needed.
-        This method is called in ``collect_rollouts()`` after each step in the environment.
-        """
+    def _on_step(self):
+        """Update exploration and the target network once per observed transition."""
         self._n_calls += 1
-        # Account for multiple environments
-        # each call to step() corresponds to n_envs transitions
-        if self._n_calls % max(self.target_update_interval // self.n_envs, 1) == 0:
-            polyak_update(
-                self.q_net.parameters(), self.q_net_target.parameters(), self.tau
+        if self._n_calls % self.target_update_interval == 0:
+            online = nnx.state(self.q_net, nnx.Param)
+            target = nnx.state(self.q_net_target, nnx.Param)
+            nnx.update(
+                self.q_net_target, optax.incremental_update(online, target, self.tau)
             )
-            # Copy running stats, see GH issue #996
-            polyak_update(self.batch_norm_stats, self.batch_norm_stats_target, 1.0)
 
-        self.exploration_rate = self.exploration_schedule(
-            self._current_progress_remaining
-        )
-        self.logger.record("rollout/exploration_rate", self.exploration_rate)
+        if self.exploration_steps:
+            self.exploration_rate = float(
+                np.interp(
+                    self._n_calls,
+                    [0, self.exploration_steps],
+                    [self.exploration_initial_eps, self.exploration_final_eps],
+                )
+            )
 
-    def train(self, gradient_steps: int, batch_size: int = 100) -> None:
-        # Switch to train mode (this affects batch norm / dropout)
-        self.policy.set_training_mode(True)
-        # Update learning rate according to schedule
-        self._update_learning_rate(self.policy.optimizer)
+    def train(self, gradient_steps: int, batch_size: int | None = None) -> float:
+        """sample replay and train the online network. Return the mean Huber loss."""
+        if batch_size is None:
+            batch_size = self.batch_size
+        if gradient_steps < 1 or batch_size < 1 or not self.replay_buffer:
+            raise ValueError(
+                "Training needs replay data and positive gradient_steps and batch_size"
+            )
 
         losses = []
         for _ in range(gradient_steps):
-            # Sample replay buffer
-            replay_data = self.replay_buffer.sample(
-                batch_size, env=self._vec_normalize_env
-            )  # type: ignore[union-attr]
-            # For n-step replay, discount factor is gamma**n_steps (when no early termination)
-            discounts = (
-                replay_data.discounts
-                if replay_data.discounts is not None
-                else self.gamma
-            )
-
-            with th.no_grad():
-                # Compute the next Q-values using the target network
-                next_q_values = self.q_net_target(replay_data.next_observations)
-                # Follow greedy policy: use the one with the highest value
-                next_q_values, _ = next_q_values.max(dim=1)
-                # Avoid potential broadcast issue
-                next_q_values = next_q_values.reshape(-1, 1)
-                # 1-step TD target
-                target_q_values = (
-                    replay_data.rewards
-                    + (1 - replay_data.dones) * discounts * next_q_values
-                )
-
-            # Get current Q-values estimates
-            current_q_values = self.q_net(replay_data.observations)
-
-            # Retrieve the q-values for the actions from the replay buffer
-            current_q_values = th.gather(
-                current_q_values, dim=1, index=replay_data.actions.long()
-            )
-
-            # Compute Huber loss (less sensitive to outliers)
-            loss = F.smooth_l1_loss(current_q_values, target_q_values)
-            losses.append(loss.item())
-
-            # Optimize the policy
-            self.policy.optimizer.zero_grad()
-            loss.backward()
-            # Clip gradient norm
-            th.nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
-            self.policy.optimizer.step()
-
-        # Increase update counter
-        self._n_updates += gradient_steps
-
-        self.logger.record("train/n_updates", self._n_updates, exclude="tensorboard")
-        self.logger.record("train/loss", np.mean(losses))
+            indices = self.rng.integers(len(self.replay_buffer), size=batch_size)
+            transitions = [self.replay_buffer[i] for i in indices]
+            batch = [np.stack(field) for field in zip(*transitions)]
+            loss = _train_batch(self.optimizer, self.q_net_target, *batch, self.gamma)
+            losses.append(float(loss))
+            self._n_updates += 1
+        return float(np.mean(losses))
 
     def predict(
         self,
-        observation: np.ndarray | dict[str, np.ndarray],
-        state: tuple[np.ndarray, ...] | None = None,
-        episode_start: np.ndarray | None = None,
+        observation: np.ndarray,
+        state=None,
+        episode_start=None,
         deterministic: bool = False,
     ):
-        """
-        Overrides the base_class predict function to include epsilon-greedy exploration.
+        """return (request action, state) for one arrow free RGB observation."""
+        if not deterministic and self.rng.random() < self.exploration_rate:
+            action = self.rng.integers(self.action_space.n)
+        else:
+            action = _greedy_action(self.q_net, _frame(observation))
+        return int(action), state
 
-        :param observation: the input observation
-        :param state: The last states (can be None, used in recurrent policies)
-        :param episode_start: The last masks (can be None, used in recurrent policies)
-        :param deterministic: Whether or not to return deterministic actions.
-        :return: the model's action and the next state
-            (used in recurrent policies)
-        """
-
-    def learn(
-        self,
-        total_timesteps: int,
-        callback: MaybeCallback = None,
-        log_interval: int = 4,
-        tb_log_name: str = "DQN",
-        reset_num_timesteps: bool = True,
-        progress_bar: bool = False,
-    ):
-        pass
-
-    def _excluded_save_params(self) -> list[str]:
-        return [*super()._excluded_save_params(), "q_net", "q_net_target"]
-
-    def _get_torch_save_params(self) -> tuple[list[str], list[str]]:
-        state_dicts = ["policy", "policy.optimizer"]
-
-        return state_dicts, []
+    def observe(
+        self, image, action, net_reward, next_image, terminated, truncated
+    ) -> float | None:
+        if not self.action_space.contains(action):
+            raise ValueError(f"invalid request action: {action}")
+        transition = (
+            _frame(image),
+            np.int32(action),
+            np.float32(net_reward),
+            _frame(next_image),
+            bool(terminated),
+        )
+        self.replay_buffer.append(transition)
+        self._on_step()
+        if (
+            self._n_calls >= self.learning_starts
+            and len(self.replay_buffer) >= self.batch_size
+            and self._n_calls % self.train_freq == 0
+        ):
+            return self.train(self.gradient_steps, self.batch_size)
+        return None
