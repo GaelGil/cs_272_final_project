@@ -1,6 +1,5 @@
 """Watch a saved world model drive using random-shooting MPC."""
 
-import argparse
 from pathlib import Path
 
 import numpy as np
@@ -15,27 +14,20 @@ from request_policy.DQN import DQN
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--checkpoint", type=Path, default=Path("runs/wm_10car_crash3/world_model.pt")
-    )
-    parser.add_argument("--seed", type=int, default=2007)
-    parser.add_argument("--episodes", type=int, default=10)
-    args = parser.parse_args()
-    if args.episodes < 1:
-        parser.error("--episodes must be positive")
     config = {
-        "checkpoint": args.checkpoint,
+        "checkpoint": Path("runs/wm_10car_crash3/world_model.pt"),
         "request_checkpoint": Path("runs/request_policy/dqn.pt"),
-        "episodes": args.episodes,
-        "seed": args.seed,
+        "episodes": 10,
+        "seed": 2007,
         "horizon": 3,
         "num_sequences": 256,
         "requests": "none",  # random, closest, none, dqn
     }
 
+    if config["episodes"] < 1:
+        raise ValueError("episodes must be positive")
     if not config["checkpoint"].is_file():
-        parser.error(f"checkpoint not found: {config['checkpoint']}")
+        raise FileNotFoundError(config["checkpoint"])
 
     torch.set_num_threads(1)
     torch.manual_seed(config["seed"])

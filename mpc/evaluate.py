@@ -1,6 +1,5 @@
 """Compare MPC with always-faster driving on fresh environment seeds."""
 
-import argparse
 from pathlib import Path
 
 import numpy as np
@@ -35,28 +34,28 @@ def run_episode(env, planner, seed):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--seed", type=int, default=2007)
-    parser.add_argument("--episodes", type=int, default=100)
-    args = parser.parse_args()
-    if args.episodes < 1:
-        parser.error("--episodes must be positive")
-    if not args.checkpoint.is_file():
-        parser.error(f"checkpoint not found: {args.checkpoint}")
-    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    config = {
+        "checkpoint": Path("runs/wm_10car_crash3/world_model.pt"),
+        "seed": 2007,
+        "episodes": 100,
+    }
+    if config["episodes"] < 1:
+        raise ValueError("episodes must be positive")
+    if not config["checkpoint"].is_file():
+        raise FileNotFoundError(config["checkpoint"])
+    checkpoint = torch.load(config["checkpoint"], map_location="cpu", weights_only=True)
     if "env_config" not in checkpoint:
-        parser.error(
+        raise ValueError(
             "checkpoint has no saved environment config; retrain with current mpc.train"
         )
     start = checkpoint["seed"]
     end = start + checkpoint["collected_episodes"] - 1
-    if args.seed <= end and args.seed + args.episodes - 1 >= start:
-        parser.error(f"evaluation seeds overlap collection seeds {start}-{end}")
+    if config["seed"] <= end and config["seed"] + config["episodes"] - 1 >= start:
+        raise ValueError(f"evaluation seeds overlap collection seeds {start}-{end}")
 
     torch.set_num_threads(1)
-    config = checkpoint["config"]
-    model = WorldModel(config["num_actions"], config["latent_dim"])
+    model_config = checkpoint["config"]
+    model = WorldModel(model_config["num_actions"], model_config["latent_dim"])
     model.load_state_dict(checkpoint["model"])
     model.eval()
     env = CustomEnv(
@@ -68,7 +67,7 @@ def main():
         if env.action_space["drive"].n != model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
         print(
-            f"seeds {args.seed}-{args.seed + args.episodes - 1}, "
+            f"seeds {config['seed']}-{config['seed'] + config['episodes'] - 1}, "
             f"cars={env.config['initial_vehicle_count']}, destination={env.config['destination']}"
         )
         for name, planner in (
@@ -78,13 +77,13 @@ def main():
         ):
             results = [
                 run_episode(env, planner, seed)
-                for seed in range(args.seed, args.seed + args.episodes)
+                for seed in range(config["seed"], config["seed"] + config["episodes"])
             ]
             print(
                 f"{name}: mean reward={np.mean([row[0] for row in results]):.2f}, "
-                f"crashes={sum(row[1] for row in results)}/{args.episodes}, "
-                f"arrivals={sum(row[2] for row in results)}/{args.episodes}, "
-                f"timeouts={sum(row[3] for row in results)}/{args.episodes}",
+                f"crashes={sum(row[1] for row in results)}/{config['episodes']}, "
+                f"arrivals={sum(row[2] for row in results)}/{config['episodes']}, "
+                f"timeouts={sum(row[3] for row in results)}/{config['episodes']}",
                 flush=True,
             )
     finally:
