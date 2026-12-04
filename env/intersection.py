@@ -130,6 +130,7 @@ class CustomEnv(IntersectionEnv):
         target, _, reply = self._request or (0, None, None)
         self._request = None
         obs, reward, terminated, truncated, info = super().step(action)
+        reward -= self.config["request_cost"] * int(target != 0)
         info.update(
             request_target=target,
             requested_vehicle_intent=reply,
