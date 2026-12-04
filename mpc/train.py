@@ -55,7 +55,7 @@ def image_errors(images, targets):
 
 
 @torch.no_grad()
-def evaluate(model, dataset):
+def evaluate(model, dataset, crash_weight=1.0):
     model.eval()
     device = next(model.parameters()).device
     image_error = colored_error = current_colored_error = reward_error = 0.0
@@ -88,6 +88,7 @@ def evaluate(model, dataset):
         reward_error / len(dataset),
         crash_error / crash_count if crash_count else float("nan"),
         safe_error / safe_count if safe_count else float("nan"),
+        (crash_weight * crash_error + safe_error) / len(dataset),
     )
 
 
@@ -125,10 +126,13 @@ def main():
     parser.add_argument("--episodes", type=int, default=20)
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--crash-weight", type=float, default=1.0)
     parser.add_argument("--output", type=Path, default=Path("runs/world_model"))
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")
+    if not np.isfinite(args.crash_weight) or args.crash_weight < 1:
+        parser.error("--crash-weight must be finite and at least 1")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -143,6 +147,7 @@ def main():
         training = collect(env, training_episodes, args.seed)
         validation = collect(env, validation_episodes, args.seed + training_episodes)
         model = WorldModel(env.action_space["drive"].n).to(device)
+        env_config = dict(env.config)
     finally:
         env.close()
     print(
@@ -152,16 +157,17 @@ def main():
     )
     args.output.mkdir(parents=True, exist_ok=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-    best_reward_error = float("inf")
+    best_weighted_error = float("inf")
     best_epoch = 0
     for epoch in range(args.epochs):
         model.train()
         total = 0.0
-        for frames, actions, rewards, targets, _, _, _ in DataLoader(
+        for frames, actions, rewards, targets, _, _, crashed in DataLoader(
             training, batch_size=32, shuffle=True
         ):
-            frames, actions, rewards, targets = (
-                tensor.to(device) for tensor in (frames, actions, rewards, targets)
+            frames, actions, rewards, targets, crashed = (
+                tensor.to(device)
+                for tensor in (frames, actions, rewards, targets, crashed)
             )
             latent = model.encode(frames)
             next_latent, predicted_rewards = model.predict(latent, actions)
@@ -175,7 +181,10 @@ def main():
                 + 50 * colored_error
                 + current_image_error
                 + 50 * current_colored_error
-                + F.mse_loss(predicted_rewards, rewards.float())
+                + (
+                    (predicted_rewards - rewards.float()).square()
+                    * (1 + (args.crash_weight - 1) * crashed.float())
+                ).mean()
             )
             optimizer.zero_grad()
             loss.backward()
@@ -188,13 +197,14 @@ def main():
             reward_error,
             crash_error,
             safe_error,
-        ) = evaluate(model, validation)
+            weighted_error,
+        ) = evaluate(model, validation, args.crash_weight)
         print(
-            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, current colored={current_colored_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}",
+            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, current colored={current_colored_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}, weighted reward={weighted_error:.5f}",
             flush=True,
         )
-        if best_epoch == 0 or reward_error < best_reward_error:
-            best_reward_error = reward_error
+        if best_epoch == 0 or weighted_error < best_weighted_error:
+            best_weighted_error = weighted_error
             best_epoch = epoch + 1
             torch.save(
                 {
@@ -205,13 +215,17 @@ def main():
                         "image_size": 84,
                         "frames": 2,
                     },
+                    "env_config": env_config,
                     "seed": args.seed,
+                    "collected_episodes": args.episodes,
                     "epoch": best_epoch,
-                    "validation_reward_mse": best_reward_error,
+                    "crash_weight": args.crash_weight,
+                    "validation_reward_mse": reward_error,
+                    "validation_weighted_reward_mse": best_weighted_error,
                 },
                 args.output / "world_model.pt",
             )
-    print(f"best epoch={best_epoch}, validation reward={best_reward_error:.5f}")
+    print(f"best epoch={best_epoch}, validation weighted reward={best_weighted_error:.5f}")
     checkpoint = torch.load(
         args.output / "world_model.pt", map_location=device, weights_only=True
     )

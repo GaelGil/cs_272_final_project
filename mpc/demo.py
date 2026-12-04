@@ -1,5 +1,6 @@
 """Watch a saved world model drive using random-shooting MPC."""
 
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -14,20 +15,27 @@ from request_policy.DQN import DQN
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--checkpoint", type=Path, default=Path("runs/wm_10car_crash3/world_model.pt")
+    )
+    parser.add_argument("--seed", type=int, default=2007)
+    parser.add_argument("--episodes", type=int, default=10)
+    args = parser.parse_args()
+    if args.episodes < 1:
+        parser.error("--episodes must be positive")
     config = {
-        "checkpoint": Path("runs/wm_1000/world_model.pt"),
+        "checkpoint": args.checkpoint,
         "request_checkpoint": Path("runs/request_policy/dqn.pt"),
-        "episodes": 15,
-        "seed": 7,
+        "episodes": args.episodes,
+        "seed": args.seed,
         "horizon": 3,
         "num_sequences": 256,
         "requests": "none",  # random, closest, none, dqn
     }
 
     if not config["checkpoint"].is_file():
-        print(
-            f"checkpoint not found: {config['checkpoint']}; run python -m mpc.train first"
-        )
+        parser.error(f"checkpoint not found: {config['checkpoint']}")
 
     torch.set_num_threads(1)
     torch.manual_seed(config["seed"])
@@ -40,11 +48,19 @@ def main():
     model = WorldModel(ckpt_config["num_actions"], ckpt_config["latent_dim"])
     model.load_state_dict(checkpoint["model"])
     model.eval()
+    if "env_config" not in checkpoint:
+        print(
+            "checkpoint has no saved environment config; using env_config.py",
+            flush=True,
+        )
     planner = Planner(
         model, horizon=config["horizon"], num_sequences=config["num_sequences"]
     )
     env = CustomEnv(
-        config={**train_config, "offscreen_rendering": False},
+        config={
+            **checkpoint.get("env_config", train_config),
+            "offscreen_rendering": False,
+        },
         render_mode="human",
     )
     try:
