@@ -167,7 +167,7 @@ activemq-data/
 .env
 .envrc
 .venv
-runs/
+runs/**/*.png
 env/
 venv/
 ENV/
