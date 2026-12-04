@@ -1,0 +1,177 @@
+import argparse
+from pathlib import Path
+
+import numpy as np
+import torch
+from PIL import Image
+from torch.nn import functional as F
+from torch.utils.data import DataLoader, TensorDataset
+
+from env.intersection import CustomEnv
+from mpc.world_model import WorldModel
+
+
+def frame(env):
+    return np.array(
+        Image.fromarray(env.render()).resize((84, 84), Image.Resampling.BILINEAR)
+    )
+
+
+def collect(env, episodes, seed):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for episode in range(episodes):
+        env.reset(seed=seed + episode)
+        previous = current = frame(env)
+        while True:
+            target = int(rng.integers(len(env._requestable_vehicles()) + 1))
+            env.request_intent(target)
+            observation = np.stack((previous, frame(env)))
+            action = int(rng.integers(env.action_space["drive"].n))
+            _, reward, terminated, truncated, _ = env.step(action)
+            following = frame(env)
+            rows.append((observation, action, reward, following, terminated, truncated))
+            previous, current = current, following
+            if terminated or truncated:
+                break
+    return TensorDataset(*(torch.from_numpy(np.stack(field)) for field in zip(*rows)))
+
+
+@torch.no_grad()
+def evaluate(model, dataset):
+    model.eval()
+    image_error = reward_error = 0.0
+    for frames, actions, rewards, targets, _, _ in DataLoader(dataset, batch_size=32):
+        images, predicted_rewards = model(frames, actions)
+        image_error += F.mse_loss(images, targets.float() / 255).item() * len(frames)
+        reward_error += F.mse_loss(predicted_rewards, rewards.float()).item() * len(
+            frames
+        )
+    return image_error / len(dataset), reward_error / len(dataset)
+
+
+@torch.no_grad()
+def rollout_error(model, dataset, horizon=3):
+    frames, actions, rewards, targets, terminated, truncated = dataset.tensors
+    starts = [
+        i
+        for i in range(len(dataset) - horizon + 1)
+        if not (terminated[i : i + horizon - 1] | truncated[i : i + horizon - 1]).any()
+    ]
+    if not starts:
+        return None
+    image_error = reward_error = 0.0
+    for offset in range(0, len(starts), 32):
+        indices = torch.tensor(starts[offset : offset + 32])
+        latent = model.encode(frames[indices])
+        for step in range(horizon):
+            latent, prediction = model.predict(latent, actions[indices + step])
+            image_error += F.mse_loss(
+                model.decode(latent), targets[indices + step].float() / 255
+            ).item() * len(indices)
+            reward_error += F.mse_loss(
+                prediction, rewards[indices + step].float()
+            ).item() * len(indices)
+    return image_error / (len(starts) * horizon), reward_error / (len(starts) * horizon)
+
+
+def main():
+    # easier to use this for when training
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--episodes", type=int, default=20)
+    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--output", type=Path, default=Path("runs/world_model"))
+    args = parser.parse_args()
+    if args.episodes < 2 or args.epochs < 1:
+        parser.error("need at least two episodes and one epoch")
+    torch.manual_seed(args.seed)
+    torch.set_num_threads(1)
+    # our training env
+    env = CustomEnv(
+        config={
+            "offscreen_rendering": True,
+            "traffic_speed_mean": 8.0,
+            "traffic_speed_std": 1.0,
+            "traffic_speed_min": 2.0,
+            "traffic_speed_max": 10.0,
+            "draw_intentions": True,
+            "scaling": 5.5,
+            "initial_vehicle_count": 15,
+            "intent_arrow_length": 12.0,
+            "intent_destination_tilt": 0.2,
+            "max_requestable_vehicles": 10,
+            "intent_lookahead_seconds": 2.0,
+            "request_cost": 0.05,
+        },
+        render_mode="rgb_array",
+    )
+    try:
+        validation_episodes = max(1, args.episodes // 5)
+        training_episodes = args.episodes - validation_episodes
+        training = collect(env, training_episodes, args.seed)
+        validation = collect(env, validation_episodes, args.seed + training_episodes)
+        model = WorldModel(env.action_space["drive"].n)
+    finally:
+        env.close()
+    print(
+        f"collected {len(training)} training and {len(validation)} validation transitions",
+        flush=True,
+    )
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    for epoch in range(args.epochs):
+        model.train()
+        total = 0.0
+        for frames, actions, rewards, targets, _, _ in DataLoader(
+            training, batch_size=32, shuffle=True
+        ):
+            images, predicted_rewards = model(frames, actions)
+            loss = F.mse_loss(images, targets.float() / 255) + F.mse_loss(
+                predicted_rewards, rewards.float()
+            )
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            total += loss.item() * len(frames)
+        image_error, reward_error = evaluate(model, validation)
+        print(
+            f"Epoch {epoch + 1}: train={total / len(training):.5f}, validation image={image_error:.5f}, reward={reward_error:.5f}",
+            flush=True,
+        )
+    print(
+        f"three step validation mse (image, reward): {rollout_error(model, validation)}"
+    )
+    args.output.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "model": model.state_dict(),
+            "config": {
+                "num_actions": model.num_actions,
+                "latent_dim": 128,
+                "image_size": 84,
+                "frames": 2,
+            },
+            "seed": args.seed,
+        },
+        args.output / "world_model.pt",
+    )
+    with torch.no_grad():
+        indices = torch.linspace(0, len(validation) - 1, min(5, len(validation))).long()
+        predictions, _ = model(
+            validation.tensors[0][indices], validation.tensors[1][indices]
+        )
+        for index, predicted, actual in zip(
+            indices.tolist(), predictions, validation.tensors[3][indices]
+        ):
+            pair = np.concatenate(
+                (
+                    (predicted.clamp(0, 1).numpy() * 255).astype(np.uint8),
+                    actual.numpy(),
+                ),
+                axis=1,
+            )
+            Image.fromarray(pair).save(args.output / f"prediction_target_{index}.png")
+
+
+if __name__ == "__main__":
+    main()
