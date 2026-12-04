@@ -1,0 +1,1122 @@
+[
+  {
+    "episode": 1,
+    "timestep": 9,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 2,
+    "timestep": 17,
+    "reward": 7.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 3,
+    "timestep": 26,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 4,
+    "timestep": 31,
+    "reward": -0.8299196641452298,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 5,
+    "timestep": 36,
+    "reward": -1.2000000000000002,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 6,
+    "timestep": 45,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 7,
+    "timestep": 50,
+    "reward": -1.2000000000000002,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 8,
+    "timestep": 59,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 9,
+    "timestep": 68,
+    "reward": 8.75,
+    "requests": 5,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 10,
+    "timestep": 78,
+    "reward": 9.549999999999999,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 11,
+    "timestep": 88,
+    "reward": 9.5,
+    "requests": 10,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 12,
+    "timestep": 93,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 13,
+    "timestep": 103,
+    "reward": 9.5,
+    "requests": 10,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 14,
+    "timestep": 108,
+    "reward": -1.0912489806858243,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 15,
+    "timestep": 113,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 16,
+    "timestep": 117,
+    "reward": -1.7795298924180107,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 17,
+    "timestep": 122,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 18,
+    "timestep": 131,
+    "reward": 8.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 19,
+    "timestep": 137,
+    "reward": -0.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 20,
+    "timestep": 146,
+    "reward": 8.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 21,
+    "timestep": 152,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 22,
+    "timestep": 158,
+    "reward": -0.1413189184583139,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 23,
+    "timestep": 162,
+    "reward": -2.2,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 24,
+    "timestep": 167,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 25,
+    "timestep": 172,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 26,
+    "timestep": 177,
+    "reward": -1.2000000000000002,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 27,
+    "timestep": 182,
+    "reward": -0.8299196641452298,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 28,
+    "timestep": 188,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 29,
+    "timestep": 197,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 30,
+    "timestep": 202,
+    "reward": -1.0912489806858243,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 31,
+    "timestep": 207,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 32,
+    "timestep": 212,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 33,
+    "timestep": 217,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 34,
+    "timestep": 227,
+    "reward": 9.549999999999999,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 35,
+    "timestep": 231,
+    "reward": -1.4995522784933435,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 36,
+    "timestep": 235,
+    "reward": -2.2,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 37,
+    "timestep": 244,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 38,
+    "timestep": 255,
+    "reward": 10.45,
+    "requests": 11,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 39,
+    "timestep": 259,
+    "reward": -2.2,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 40,
+    "timestep": 264,
+    "reward": -0.5499234896621239,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 41,
+    "timestep": 273,
+    "reward": 8.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 42,
+    "timestep": 278,
+    "reward": -1.2000000000000002,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 43,
+    "timestep": 283,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 44,
+    "timestep": 293,
+    "reward": 9.6,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 45,
+    "timestep": 298,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 46,
+    "timestep": 307,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 47,
+    "timestep": 316,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 48,
+    "timestep": 326,
+    "reward": 9.5,
+    "requests": 10,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 49,
+    "timestep": 331,
+    "reward": -0.8299196641452298,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 50,
+    "timestep": 336,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 51,
+    "timestep": 342,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 52,
+    "timestep": 347,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 53,
+    "timestep": 356,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 54,
+    "timestep": 365,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 55,
+    "timestep": 374,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 56,
+    "timestep": 380,
+    "reward": 0.7000000000000002,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 57,
+    "timestep": 388,
+    "reward": 7.6000000000000005,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 58,
+    "timestep": 396,
+    "reward": 7.6000000000000005,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 59,
+    "timestep": 404,
+    "reward": 7.75,
+    "requests": 5,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 60,
+    "timestep": 412,
+    "reward": 7.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 61,
+    "timestep": 415,
+    "reward": -3.15,
+    "requests": 3,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 62,
+    "timestep": 424,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 63,
+    "timestep": 430,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 64,
+    "timestep": 440,
+    "reward": 9.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 65,
+    "timestep": 450,
+    "reward": 9.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 66,
+    "timestep": 456,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 67,
+    "timestep": 461,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 68,
+    "timestep": 466,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 69,
+    "timestep": 476,
+    "reward": 9.6,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 70,
+    "timestep": 481,
+    "reward": -1.2000000000000002,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 71,
+    "timestep": 491,
+    "reward": 9.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 72,
+    "timestep": 497,
+    "reward": -0.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 73,
+    "timestep": 503,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 74,
+    "timestep": 513,
+    "reward": 9.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 75,
+    "timestep": 522,
+    "reward": 8.6,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 76,
+    "timestep": 528,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 77,
+    "timestep": 533,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 78,
+    "timestep": 538,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 79,
+    "timestep": 544,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 80,
+    "timestep": 550,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 81,
+    "timestep": 556,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 82,
+    "timestep": 562,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 83,
+    "timestep": 567,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 84,
+    "timestep": 576,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 85,
+    "timestep": 582,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 86,
+    "timestep": 591,
+    "reward": 8.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 87,
+    "timestep": 600,
+    "reward": 8.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 88,
+    "timestep": 606,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 89,
+    "timestep": 616,
+    "reward": 9.5,
+    "requests": 10,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 90,
+    "timestep": 622,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 91,
+    "timestep": 627,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 92,
+    "timestep": 632,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 93,
+    "timestep": 641,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 94,
+    "timestep": 647,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 95,
+    "timestep": 656,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 96,
+    "timestep": 665,
+    "reward": 8.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 97,
+    "timestep": 670,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 98,
+    "timestep": 677,
+    "reward": 0.6500000000000004,
+    "requests": 7,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 99,
+    "timestep": 686,
+    "reward": 2.5500000000000007,
+    "requests": 9,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 100,
+    "timestep": 691,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 101,
+    "timestep": 696,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 102,
+    "timestep": 705,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 103,
+    "timestep": 711,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 104,
+    "timestep": 720,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 105,
+    "timestep": 725,
+    "reward": -0.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 106,
+    "timestep": 735,
+    "reward": 9.5,
+    "requests": 10,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 107,
+    "timestep": 744,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 108,
+    "timestep": 753,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 109,
+    "timestep": 763,
+    "reward": 9.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 110,
+    "timestep": 769,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 111,
+    "timestep": 777,
+    "reward": 7.6000000000000005,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 112,
+    "timestep": 787,
+    "reward": 9.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 113,
+    "timestep": 793,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 114,
+    "timestep": 798,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 115,
+    "timestep": 808,
+    "reward": 9.600000000000001,
+    "requests": 8,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 116,
+    "timestep": 817,
+    "reward": 8.65,
+    "requests": 7,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 117,
+    "timestep": 826,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 118,
+    "timestep": 835,
+    "reward": 8.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 119,
+    "timestep": 841,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 120,
+    "timestep": 849,
+    "reward": 7.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 121,
+    "timestep": 855,
+    "reward": -0.1413189184583139,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 122,
+    "timestep": 860,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 123,
+    "timestep": 869,
+    "reward": 8.7,
+    "requests": 6,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 124,
+    "timestep": 878,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 125,
+    "timestep": 887,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 126,
+    "timestep": 892,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 127,
+    "timestep": 901,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 128,
+    "timestep": 910,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 129,
+    "timestep": 915,
+    "reward": -1.25,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 130,
+    "timestep": 921,
+    "reward": -0.2999999999999998,
+    "requests": 6,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 131,
+    "timestep": 930,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 132,
+    "timestep": 938,
+    "reward": 7.75,
+    "requests": 5,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 133,
+    "timestep": 948,
+    "reward": 9.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 134,
+    "timestep": 953,
+    "reward": -0.5499234896621239,
+    "requests": 5,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 135,
+    "timestep": 963,
+    "reward": 9.5,
+    "requests": 10,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 136,
+    "timestep": 967,
+    "reward": -2.2,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 137,
+    "timestep": 971,
+    "reward": -2.0408397203722446,
+    "requests": 4,
+    "crashed": true,
+    "arrived": false
+  },
+  {
+    "episode": 138,
+    "timestep": 982,
+    "reward": 10.45,
+    "requests": 11,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 139,
+    "timestep": 991,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  },
+  {
+    "episode": 140,
+    "timestep": 1000,
+    "reward": 8.55,
+    "requests": 9,
+    "crashed": false,
+    "arrived": true
+  }
+]
