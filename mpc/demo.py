@@ -15,11 +15,11 @@ from request_policy.DQN import DQN
 
 def main():
     config = {
-        "checkpoint": Path("runs/wm_10car_leaky1/world_model.pt"),
+        "checkpoint": Path("runs/world_model/world_model.pt"),
         "request_checkpoint": Path("runs/request_policy/dqn.pt"),
         "episodes": 10,
         "seed": 2007,
-        "horizon": 3,
+        "horizon": 4,
         "num_sequences": 256,
         "requests": "none",  # random, closest, none, dqn
     }

@@ -1,3 +1,4 @@
+import math
 from types import SimpleNamespace
 
 import torch
@@ -15,26 +16,37 @@ class DynamicsAdapter(nn.Module):
         self.model = model
 
     def predict(self, latent, actions):
-        latent, rewards, done_logits = self.model.predict(latent, actions.squeeze(-1))
-        return latent, rewards.unsqueeze(-1), done_logits.unsqueeze(-1)
+        latent, rewards, done_logits, crash_logits = self.model.predict(
+            latent, actions.squeeze(-1)
+        )
+        return (
+            latent,
+            rewards.unsqueeze(-1),
+            done_logits.unsqueeze(-1),
+            crash_logits.unsqueeze(-1),
+        )
 
 
 class TerminalMPC(MPC_RS):
+    crash_reward = -5.0
+    crash_logit_offset = 0.0
+
     @torch.no_grad()
     def compute_returns(self, states, actions, model):
         returns = torch.zeros((len(states), 1), device=states.device)
         alive = torch.ones_like(returns)
         for t in range(self.actor.horizon):
-            states, rewards, done_logits = model.predict(states, actions[:, t, :])
-            returns += alive * rewards
-            alive *= 1 - done_logits.sigmoid()
+            states, rewards, done_logits, crash_logits = model.predict(states, actions[:, t, :])
+            crash = (crash_logits - self.crash_logit_offset).sigmoid()
+            returns += alive * ((1 - crash) * rewards + crash * self.crash_reward)
+            alive *= (1 - crash) * (1 - done_logits.sigmoid())
         return returns
 
 
 class Planner:
     """random shooting MPC over the world models latent states."""
 
-    def __init__(self, model, horizon=3, num_sequences=256):
+    def __init__(self, model, horizon=4, num_sequences=256, crash_pos_weight=20.0):
         if horizon < 1 or num_sequences < 1:
             raise ValueError("horizon and num_sequences must be positive")
         self.model = model
@@ -59,6 +71,7 @@ class Planner:
             num_test_episodes=1,
             test_every=1,
         )
+        self.mpc.crash_logit_offset = math.log(crash_pos_weight)
 
     @torch.no_grad()
     def predict(self, frames):
