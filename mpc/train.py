@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from env.intersection import CustomEnv
 from env_config import train_config
-from mpc.world_model import WorldModel
+from mpc.world_model import WorldModel, crash_prob
 
 
 def frame(env):
@@ -41,6 +41,7 @@ def collect(env, episodes, seed):
             else:
                 action = int(rng.choice(others))
             _, reward, terminated, truncated, info = env.step(action)
+            reward += env.config["request_cost"] * info["cars_asked"]
             following = frame(env)
             rows.append(
                 (
@@ -129,7 +130,7 @@ def evaluate(model, dataset, crash_weight=1.0):
 
 
 @torch.no_grad()
-def rollout_error(model, dataset, starts, horizon=3):
+def rollout_error(model, dataset, starts, horizon=3, crash_pos_weight=20.0):
     device = next(model.parameters()).device
     frames, actions, rewards, targets, terminated, truncated, crashed = dataset.tensors
     if len(starts) == 0:
@@ -157,7 +158,9 @@ def rollout_error(model, dataset, starts, horizon=3):
                 crash_logits, crash.float()
             ).item() * len(indices)
             crash_count += crash.sum().item()
-            detected_crashes += ((crash_logits >= 0) & crash).sum().item()
+            detected_crashes += (
+                (crash_prob(crash_logits, crash_pos_weight) >= 0.5) & crash
+            ).sum().item()
     count = len(starts) * horizon
     return (
         image_error / count,
@@ -169,7 +172,7 @@ def rollout_error(model, dataset, starts, horizon=3):
 
 
 @torch.no_grad()
-def crash_contrast(model, dataset, slower):
+def crash_contrast(model, dataset, slower, crash_pos_weight=20.0):
     model.eval()
     device = next(model.parameters()).device
     frames, actions, *_, crashed = dataset.tensors
@@ -177,9 +180,15 @@ def crash_contrast(model, dataset, slower):
     if len(steps) == 0:
         return float("nan"), float("nan")
     latent = model.encode(frames[steps].to(device))
-    taken = model.predict(latent, actions[steps].to(device))[3].sigmoid().mean().item()
+    taken = (
+        crash_prob(
+            model.predict(latent, actions[steps].to(device))[3], crash_pos_weight
+        )
+        .mean()
+        .item()
+    )
     braked = model.predict(latent, torch.full_like(actions[steps], slower).to(device))
-    return taken, braked[3].sigmoid().mean().item()
+    return taken, crash_prob(braked[3], crash_pos_weight).mean().item()
 
 
 def main():
@@ -312,9 +321,16 @@ def main():
             weighted_error,
         ) = evaluate(model, validation, args.crash_weight)
         rollout_image, rollout_reward, done_error, crash_recall, crash_bce = (
-            rollout_error(model, validation, validation_starts)
+            rollout_error(
+                model,
+                validation,
+                validation_starts,
+                crash_pos_weight=args.crash_pos_weight,
+            )
         )
-        crash_if_taken, crash_if_braked = crash_contrast(model, validation, slower)
+        crash_if_taken, crash_if_braked = crash_contrast(
+            model, validation, slower, crash_pos_weight=args.crash_pos_weight
+        )
         print(
             f"Epoch {epoch + 1}: train={total / len(training_starts):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, current colored={current_colored_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}, weighted reward={weighted_error:.5f}, three-step image={rollout_image:.5f}, reward={rollout_reward:.5f}, done={done_error:.5f}, crash={crash_bce:.5f}, crash recall={crash_recall:.1%}",
             f"before real crashes P(crash) as driven={crash_if_taken:.2f} vs if braked={crash_if_braked:.2f}",
@@ -354,7 +370,7 @@ def main():
     )
     model.load_state_dict(checkpoint["model"])
     print(
-        f"three step validation (image, reward, done, crash recall, crash): {rollout_error(model, validation, validation_starts)}"
+        f"three step validation (image, reward, done, crash recall, crash): {rollout_error(model, validation, validation_starts, crash_pos_weight=args.crash_pos_weight)}"
     )
     with torch.no_grad():
         latents = model.encode(validation.tensors[0][:32].to(device))

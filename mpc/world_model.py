@@ -1,6 +1,12 @@
+import math
+
 import torch
 from torch import nn
 from torch.nn import functional as F
+
+
+def crash_prob(logits, pos_weight=20.0):
+    return (logits - math.log(pos_weight)).sigmoid()
 
 
 class WorldModel(nn.Module):

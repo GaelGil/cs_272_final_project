@@ -1,9 +1,10 @@
-import math
 from types import SimpleNamespace
 
 import torch
 from pytorchrl.agent.algorithms.model_based.mpc_rs import MPC_RS
 from torch import nn
+
+from mpc.world_model import crash_prob
 
 
 class DynamicsAdapter(nn.Module):
@@ -28,8 +29,8 @@ class DynamicsAdapter(nn.Module):
 
 
 class TerminalMPC(MPC_RS):
-    crash_reward = -5.0
-    crash_logit_offset = 0.0
+    risk_weight = 5.0
+    crash_pos_weight = 20.0
 
     @torch.no_grad()
     def compute_returns(self, states, actions, model):
@@ -39,16 +40,23 @@ class TerminalMPC(MPC_RS):
             states, rewards, done_logits, crash_logits = model.predict(
                 states, actions[:, t, :]
             )
-            crash = (crash_logits - self.crash_logit_offset).sigmoid()
-            returns += alive * ((1 - crash) * rewards + crash * self.crash_reward)
-            alive *= (1 - crash) * (1 - done_logits.sigmoid())
+            risk = crash_prob(crash_logits, self.crash_pos_weight)
+            returns += alive * (rewards - self.risk_weight * risk)
+            alive *= 1 - done_logits.sigmoid()
         return returns
 
 
 class Planner:
     """random shooting MPC over the world models latent states."""
 
-    def __init__(self, model, horizon=4, num_sequences=256, crash_pos_weight=20.0):
+    def __init__(
+        self,
+        model,
+        horizon=4,
+        num_sequences=256,
+        crash_pos_weight=20.0,
+        risk_weight=5.0,
+    ):
         if horizon < 1 or num_sequences < 1:
             raise ValueError("horizon and num_sequences must be positive")
         self.model = model
@@ -73,7 +81,8 @@ class Planner:
             num_test_episodes=1,
             test_every=1,
         )
-        self.mpc.crash_logit_offset = math.log(crash_pos_weight)
+        self.mpc.crash_pos_weight = crash_pos_weight
+        self.mpc.risk_weight = risk_weight
 
     @torch.no_grad()
     def predict(self, frames):

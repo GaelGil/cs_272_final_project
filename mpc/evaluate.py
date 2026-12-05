@@ -10,7 +10,7 @@ import torch
 from env.intersection import CustomEnv
 from mpc.planner import Planner
 from mpc.train import frame
-from mpc.world_model import WorldModel
+from mpc.world_model import WorldModel, crash_prob
 
 
 def run_episode(env, planner, seed, actions=None, crash_rows=None):
@@ -37,9 +37,9 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
                             [env.action_type.actions_indexes[name]]
                         )
                         logit = planner.model.predict(latent, candidate)[3]
-                        risks[name] = (
-                            (logit - planner.mpc.crash_logit_offset).sigmoid().item()
-                        )
+                        risks[name] = crash_prob(
+                            logit, planner.mpc.crash_pos_weight
+                        ).item()
             action = planner.predict(observation)
         step += 1
         if actions is not None:
@@ -104,13 +104,16 @@ def main():
             f"cars={env.config['initial_vehicle_count']}, destination={env.config['destination']}"
         )
         precrashes = []
-        for name, planner in (
+        planners = [
             ("always faster", "FASTER"),
             ("always slower", "SLOWER"),
             ("MPC horizon 1", Planner(model, horizon=1)),
             ("MPC horizon 3", Planner(model, horizon=3)),
-            ("MPC horizon 4", Planner(model, horizon=4)),
-        ):
+        ] + [
+            (f"MPC horizon 4 risk {weight}", Planner(model, horizon=4, risk_weight=weight))
+            for weight in (0, 1, 2.5, 5, 10)
+        ]
+        for name, planner in planners:
             actions = Counter() if not isinstance(planner, str) else None
             crash_rows = [] if actions is not None else None
             results = [
