@@ -1,5 +1,7 @@
 """Compare MPC with always-faster driving on fresh environment seeds."""
 
+import csv
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -11,20 +13,42 @@ from mpc.train import frame
 from mpc.world_model import WorldModel
 
 
-def run_episode(env, planner, seed):
+def run_episode(env, planner, seed, actions=None, crash_rows=None):
     torch.manual_seed(seed)
     env.reset(seed=seed)
     if not isinstance(planner, str):
         previous = current = frame(env)
     total = 0.0
+    step = 0
+    names = {index: name for name, index in env.action_type.actions_indexes.items()}
     while True:
-        action = (
-            env.action_type.actions_indexes[planner]
-            if isinstance(planner, str)
-            else planner.predict(np.stack((previous, current)))
-        )
+        if isinstance(planner, str):
+            action = env.action_type.actions_indexes[planner]
+        else:
+            observation = np.stack((previous, current))
+            if crash_rows is not None:
+                with torch.no_grad():
+                    latent = planner.model.encode(torch.as_tensor(observation).unsqueeze(0))
+                    risks = {}
+                    for name in ("FASTER", "SLOWER"):
+                        candidate = torch.tensor([env.action_type.actions_indexes[name]])
+                        logit = planner.model.predict(latent, candidate)[3]
+                        risks[name] = (logit - planner.mpc.crash_logit_offset).sigmoid().item()
+            action = planner.predict(observation)
+        step += 1
+        if actions is not None:
+            actions[names[action]] += 1
         _, reward, terminated, truncated, info = env.step(action)
         total += reward
+        if crash_rows is not None and info["crashed"]:
+            crash_rows.append({
+                "horizon": planner.mpc.actor.horizon,
+                "seed": seed,
+                "step": step,
+                "action": names[action],
+                "p_crash_faster": risks["FASTER"],
+                "p_crash_slower": risks["SLOWER"],
+            })
         if terminated or truncated:
             crashed = bool(info["crashed"])
             arrived = bool(env.has_arrived(env.vehicle))
@@ -38,6 +62,7 @@ def main():
         "checkpoint": Path("runs/world_model/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
+        "diagnostics": Path("runs/mpc_precrash.csv"),
     }
     if config["episodes"] < 1:
         raise ValueError("episodes must be positive")
@@ -70,6 +95,7 @@ def main():
             f"seeds {config['seed']}-{config['seed'] + config['episodes'] - 1}, "
             f"cars={env.config['initial_vehicle_count']}, destination={env.config['destination']}"
         )
+        precrashes = []
         for name, planner in (
             ("always faster", "FASTER"),
             ("always slower", "SLOWER"),
@@ -77,8 +103,10 @@ def main():
             ("MPC horizon 3", Planner(model, horizon=3)),
             ("MPC horizon 4", Planner(model, horizon=4)),
         ):
+            actions = Counter() if not isinstance(planner, str) else None
+            crash_rows = [] if actions is not None else None
             results = [
-                run_episode(env, planner, seed)
+                run_episode(env, planner, seed, actions, crash_rows)
                 for seed in range(config["seed"], config["seed"] + config["episodes"])
             ]
             print(
@@ -88,6 +116,22 @@ def main():
                 f"timeouts={sum(row[3] for row in results)}/{config['episodes']}",
                 flush=True,
             )
+            if actions is not None:
+                precrashes.extend(crash_rows)
+                print(
+                    f"  actions={dict(actions)}, before crashes mean P(crash) "
+                    f"FASTER={np.mean([row['p_crash_faster'] for row in crash_rows]):.3f}, "
+                    f"SLOWER={np.mean([row['p_crash_slower'] for row in crash_rows]):.3f}",
+                    flush=True,
+                )
+        config["diagnostics"].parent.mkdir(parents=True, exist_ok=True)
+        with config["diagnostics"].open("w", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=(
+                "horizon", "seed", "step", "action", "p_crash_faster", "p_crash_slower"
+            ))
+            writer.writeheader()
+            writer.writerows(precrashes)
+        print(f"saved {config['diagnostics']}")
     finally:
         env.close()
 
