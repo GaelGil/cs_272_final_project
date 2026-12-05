@@ -7,6 +7,7 @@ import torch
 
 from env.intersection import CustomEnv
 from env_config import train_config
+from mpc.intent import intent_message
 from mpc.planner import Planner
 from mpc.train import frame
 from mpc.world_model import WorldModel
@@ -37,7 +38,11 @@ def main():
     if ckpt_config["image_size"] != 84 or ckpt_config["frames"] != 2:
         print("this demo expects two 84x84 frames")
 
-    model = WorldModel(ckpt_config["num_actions"], ckpt_config["latent_dim"])
+    model = WorldModel(
+        ckpt_config["num_actions"],
+        ckpt_config["latent_dim"],
+        ckpt_config.get("intent_dim", 0),
+    )
     model.load_state_dict(checkpoint["model"])
     model.eval()
     if "env_config" not in checkpoint:
@@ -81,8 +86,11 @@ def main():
                         if config["requests"] == "random"
                         else int(config["requests"] == "closest" and count > 0)
                     )
-                env.request_intent(target)
-                action = planner.predict(np.stack((previous, frame(env))))
+                replies = env.request_intent(target)
+                message = intent_message(replies, env.num_prox_cars)
+                action = planner.predict(
+                    np.stack((previous, frame(env))), message
+                )
                 _, reward, terminated, truncated, info = env.step(action)
                 following = frame(env)
                 previous, current = current, following

@@ -10,9 +10,10 @@ def crash_prob(logits, pos_weight=20.0):
 
 
 class WorldModel(nn.Module):
-    def __init__(self, num_actions: int, latent_dim: int = 128):
+    def __init__(self, num_actions: int, latent_dim: int = 128, intent_dim: int = 0):
         super().__init__()
         self.num_actions = int(num_actions)
+        self.intent_dim = int(intent_dim)
         self.encoder = nn.Sequential(
             nn.Conv2d(6, 32, 3, stride=2, padding=1),
             nn.LeakyReLU(0.01),
@@ -22,6 +23,15 @@ class WorldModel(nn.Module):
             nn.LeakyReLU(0.01),
             nn.Flatten(),
             nn.Linear(64 * 11 * 11, latent_dim),
+        )
+        self.intent_encoder = (
+            nn.Sequential(
+                nn.Linear(self.intent_dim, 64),
+                nn.ReLU(),
+                nn.Linear(64, latent_dim),
+            )
+            if self.intent_dim
+            else None
         )
         self.dynamics = nn.Sequential(
             nn.Linear(latent_dim + num_actions, 256),
@@ -50,9 +60,21 @@ class WorldModel(nn.Module):
             nn.Sigmoid(),
         )
 
-    def encode(self, frames):
+    def encode(self, frames, intents=None):
         x = frames.float().permute(0, 1, 4, 2, 3).flatten(1, 2) / 255.0
-        return self.encoder(x)
+        latent = self.encoder(x)
+        if self.intent_encoder is not None:
+            if intents is None:
+                intents = torch.zeros(
+                    (len(frames), self.intent_dim), device=frames.device
+                )
+            intents = intents.float().flatten(1)
+            if intents.shape[1] != self.intent_dim:
+                raise ValueError(
+                    f"expected intent dimension {self.intent_dim}, got {intents.shape[1]}"
+                )
+            latent = latent + self.intent_encoder(intents)
+        return latent
 
     def predict(self, latent, action):
         inputs = torch.cat(
@@ -68,6 +90,6 @@ class WorldModel(nn.Module):
     def decode(self, latent):
         return self.decoder(latent).permute(0, 2, 3, 1)
 
-    def forward(self, frames, action):
-        latent, reward, _, _ = self.predict(self.encode(frames), action)
+    def forward(self, frames, action, intents=None):
+        latent, reward, _, _ = self.predict(self.encode(frames, intents), action)
         return self.decode(latent), reward

@@ -85,7 +85,7 @@ class Planner:
         self.mpc.risk_weight = risk_weight
 
     @torch.no_grad()
-    def predict(self, frames):
+    def predict(self, frames, intents=None):
         """return one driving action for uint8 frames shaped
 
         the previous frame no arrow but the current frame contains the
@@ -99,7 +99,9 @@ class Planner:
         training = self.model.training
         self.model.eval()
         try:
-            latent = self.model.encode(frames.unsqueeze(0))
+            if intents is not None:
+                intents = torch.as_tensor(intents, device=self.mpc.device).unsqueeze(0)
+            latent = self.model.encode(frames.unsqueeze(0), intents)
             action, _, _, _ = self.mpc.acting_step(latent, {}, None)
             return int(action.item())
         finally:

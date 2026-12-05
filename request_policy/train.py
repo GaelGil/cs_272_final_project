@@ -9,6 +9,7 @@ from PIL import Image
 
 from env.intersection import CustomEnv
 from env_config import train_config
+from mpc.intent import intent_message
 from mpc.planner import Planner
 from mpc.world_model import WorldModel
 from request_policy.DQN import DQN
@@ -33,8 +34,9 @@ def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
         requests = 0
         while True:
             target, _ = dqn.predict(current)
-            env.request_intent(target)
-            action = planner.predict(np.stack((previous, frame(env))))
+            replies = env.request_intent(target)
+            message = intent_message(replies, env.num_prox_cars)
+            action = planner.predict(np.stack((previous, frame(env))), message)
             _, reward, terminated, truncated, info = env.step(action)
             following = frame(env)
             dqn.observe(current, target, reward, following, terminated, truncated)
@@ -119,7 +121,11 @@ def main():
     config = checkpoint["config"]
     if env.action_space["drive"].n != config["num_actions"]:
         raise ValueError("checkpoint driving actions do not match the environment")
-    model = WorldModel(config["num_actions"], config["latent_dim"])
+    model = WorldModel(
+        config["num_actions"],
+        config["latent_dim"],
+        config.get("intent_dim", 0),
+    )
     model.load_state_dict(checkpoint["model"])
     model.eval()
     planner = Planner(model)

@@ -4,6 +4,7 @@ import numpy as np
 import torch
 
 from env.intersection import CustomEnv
+from mpc.intent import intent_message
 from mpc.planner import Planner
 from mpc.train import frame
 from mpc.world_model import WorldModel
@@ -24,8 +25,9 @@ def run_episode(env, planner, requests, seed):
             if isinstance(requests, str)
             else int(requests.predict(current, deterministic=True)[0])
         )
-        env.request_intent(target)
-        action = planner.predict(np.stack((previous, frame(env))))
+        replies = env.request_intent(target)
+        message = intent_message(replies, env.num_prox_cars)
+        action = planner.predict(np.stack((previous, frame(env))), message)
         _, reward, terminated, truncated, info = env.step(action)
         total += reward
         asked += info["cars_asked"]
@@ -70,7 +72,11 @@ def main():
     )
     torch.set_num_threads(1)
     model_config = checkpoint["config"]
-    model = WorldModel(model_config["num_actions"], model_config["latent_dim"])
+    model = WorldModel(
+        model_config["num_actions"],
+        model_config["latent_dim"],
+        model_config.get("intent_dim", 0),
+    )
     model.load_state_dict(checkpoint["model"])
     model.eval()
     env = CustomEnv(
