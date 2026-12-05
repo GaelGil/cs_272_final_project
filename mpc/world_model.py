@@ -9,9 +9,9 @@ class WorldModel(nn.Module):
         self.num_actions = int(num_actions)
         self.encoder = nn.Sequential(
             nn.Conv2d(6, 32, 3, stride=2, padding=1),
-            nn.ReLU(),
+            nn.LeakyReLU(0.01),
             nn.Conv2d(32, 64, 3, stride=2, padding=1),
-            nn.ReLU(),
+            nn.LeakyReLU(0.01),
             nn.Conv2d(64, 64, 3, stride=2, padding=1),
             nn.LeakyReLU(0.01),
             nn.Flatten(),
