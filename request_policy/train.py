@@ -20,10 +20,12 @@ def frame(env):
     )
 
 
-def collect(env, dqn, planner, timesteps, seed):
+def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
     history = []
     step = 0
     episode = 0
+    best_reward = -float("inf")
+    best_episode = 0
     while step < timesteps:
         env.reset(seed=seed + episode)
         previous = current = frame(env)
@@ -55,14 +57,40 @@ def collect(env, dqn, planner, timesteps, seed):
         )
         if episode % 10 == 0:
             recent = history[-10:]
+            reward = float(np.mean([h["reward"] for h in recent]))
+            if reward > best_reward:
+                best_reward = reward
+                best_episode = episode
+                torch.save(
+                    {
+                        "model": dqn.q_net.state_dict(),
+                        "config": checkpoint_config,
+                        "seed": seed,
+                        "episode": episode,
+                        "metric": reward,
+                    },
+                    output / "dqn.pt",
+                )
             print(
                 f"Episode {episode} ({step}/{timesteps} steps): "
-                f"reward = {np.mean([h['reward'] for h in recent]):.3f}, "
+                f"reward = {reward:.3f}, "
                 f"requests = {np.mean([h['requests'] for h in recent]):.1f}, "
                 f"crashed = {np.mean([h['crashed'] for h in recent]):.0%}, "
-                f"epsilon = {dqn.exploration_rate:.2f}",
+                f"epsilon = {dqn.exploration_rate:.2f}, "
+                f"best = {best_reward:.3f} (episode {best_episode})",
                 flush=True,
             )
+    if best_episode == 0:
+        torch.save(
+            {
+                "model": dqn.q_net.state_dict(),
+                "config": checkpoint_config,
+                "seed": seed,
+                "episode": episode,
+                "metric": None,
+            },
+            output / "dqn.pt",
+        )
     return history
 
 
@@ -103,25 +131,26 @@ def main():
         exploration_fraction=0.3,
         seed=args.seed,
     )
+    checkpoint_config = {
+        "num_action": int(request_action_space.n),
+        "image_size": 84,
+        "request_cost": args.request_cost,
+        "driver": "mpc",
+    }
+    args.output.mkdir(parents=True, exist_ok=True)
     try:
-        history = collect(env, dqn, planner, args.timesteps, args.seed)
+        history = collect(
+            env,
+            dqn,
+            planner,
+            args.timesteps,
+            args.seed,
+            args.output,
+            checkpoint_config,
+        )
     finally:
         env.close()
 
-    args.output.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "model": dqn.q_net.state_dict(),
-            "config": {
-                "num_action": int(request_action_space.n),
-                "image_size": 84,
-                "request_cost": args.request_cost,
-                "driver": "mpc",
-            },
-            "seed": args.seed,
-        },
-        args.output / "dqn.pt",
-    )
     (args.output / "history.json").write_text(json.dumps(history, indent=2))
     print(f"saved {args.output / 'dqn.pt'}")
 
