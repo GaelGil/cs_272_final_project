@@ -15,8 +15,20 @@ class DynamicsAdapter(nn.Module):
         self.model = model
 
     def predict(self, latent, actions):
-        latent, rewards = self.model.predict(latent, actions.squeeze(-1))
-        return latent, rewards.unsqueeze(-1)
+        latent, rewards, done_logits = self.model.predict(latent, actions.squeeze(-1))
+        return latent, rewards.unsqueeze(-1), done_logits.unsqueeze(-1)
+
+
+class TerminalMPC(MPC_RS):
+    @torch.no_grad()
+    def compute_returns(self, states, actions, model):
+        returns = torch.zeros((len(states), 1), device=states.device)
+        alive = torch.ones_like(returns)
+        for t in range(self.actor.horizon):
+            states, rewards, done_logits = model.predict(states, actions[:, t, :])
+            returns += alive * rewards
+            alive *= 1 - done_logits.sigmoid()
+        return returns
 
 
 class Planner:
@@ -33,7 +45,7 @@ class Planner:
             horizon=horizon,
             dynamics_model=DynamicsAdapter(model),
         )
-        self.mpc = MPC_RS(
+        self.mpc = TerminalMPC(
             lr=1e-3,
             envs=None,
             actor=actor,

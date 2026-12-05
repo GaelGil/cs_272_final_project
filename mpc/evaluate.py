@@ -35,7 +35,7 @@ def run_episode(env, planner, seed):
 
 def main():
     config = {
-        "checkpoint": Path("runs/wm_10car_crash3/world_model.pt"),
+        "checkpoint": Path("runs/wm_10car_leaky1/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
     }
