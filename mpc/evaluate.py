@@ -67,7 +67,7 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
 
 def main():
     config = {
-        "checkpoint": Path("runs/world_model_new/world_model.pt"),
+        "checkpoint": Path("runs/world_model_mixed/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
         "diagnostics": Path("runs/mpc_precrash.csv"),

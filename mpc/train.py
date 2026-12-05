@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
 
 from env.intersection import CustomEnv
 from env_config import train_config
+from mpc.planner import Planner
 from mpc.world_model import WorldModel, crash_prob
 
 
@@ -70,6 +71,30 @@ def collect(env, episodes, seed, collectors):
                 break
     print(f"transitions by policy: {counts}", flush=True)
     return TensorDataset(*(torch.from_numpy(np.stack(field)) for field in zip(*rows)))
+
+
+@torch.no_grad()
+def driving_score(env, model, seeds):
+    """run the deployed planner for a few seeds and score the driving."""
+    planner = Planner(model, horizon=4, risk_weight=5.0)
+    score = arrivals = crashes = timeouts = 0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        env.reset(seed=seed)
+        previous = current = frame(env)
+        while True:
+            action = planner.predict(np.stack((previous, current)))
+            _, _, terminated, truncated, info = env.step(action)
+            if terminated or truncated:
+                arrived = bool(env.has_arrived(env.vehicle))
+                crashed = bool(info["crashed"])
+                timeout = bool(truncated and not (crashed or arrived))
+                arrivals += arrived
+                crashes += crashed
+                timeouts += timeout
+                break
+            previous, current = current, frame(env)
+    return arrivals - crashes - timeouts, arrivals, crashes, timeouts
 
 
 def image_errors(images, targets):
@@ -220,6 +245,9 @@ def main():
         choices=["random", "uniform", "faster", "slower"],
     )
     parser.add_argument("--near-crash-weight", type=float, default=3.0)
+    parser.add_argument("--driving-episodes", type=int, default=20)
+    parser.add_argument("--driving-seed", type=int, default=9000)
+    parser.add_argument("--driving-every", type=int, default=3)
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")
@@ -227,6 +255,8 @@ def main():
         parser.error("--crash-weight must be finite and at least 1")
     if args.near_crash_weight < 0:
         parser.error("--near-crash-weight must be non-negative")
+    if args.driving_episodes < 1 or args.driving_every < 1:
+        parser.error("--driving-episodes and --driving-every must be positive")
     torch.manual_seed(args.seed)
     torch.set_num_threads(3)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -292,9 +322,14 @@ def main():
     weights = 1 + args.near_crash_weight * near[training_starts].float()
     sampler = WeightedRandomSampler(weights, len(training_starts), replacement=True)
     args.output.mkdir(parents=True, exist_ok=True)
+    driving_env = CustomEnv(
+        config={**env_config, "offscreen_rendering": True},
+        render_mode="rgb_array",
+    )
+    driving_env._automatic_rendering = lambda: None
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     crash_pos_weight = torch.tensor(args.crash_pos_weight, device=device)
-    best_rollout_error = float("inf")
+    best_driving = float("-inf")
     best_epoch = 0
     for epoch in range(args.epochs):
         model.train()
@@ -367,35 +402,50 @@ def main():
             f"before real crashes P(crash) as driven={crash_if_taken:.2f} vs if braked={crash_if_braked:.2f}",
             flush=True,
         )
-        if (
-            best_epoch == 0
-            or rollout_reward + done_error + crash_bce < best_rollout_error
-        ):
-            best_rollout_error = rollout_reward + done_error + crash_bce
-            best_epoch = epoch + 1
-            torch.save(
-                {
-                    "model": model.state_dict(),
-                    "config": {
-                        "num_actions": model.num_actions,
-                        "latent_dim": 128,
-                        "image_size": 84,
-                        "frames": 2,
-                    },
-                    "env_config": env_config,
-                    "seed": args.seed,
-                    "collected_episodes": args.episodes,
-                    "epoch": best_epoch,
-                    "crash_weight": args.crash_weight,
-                    "crash_pos_weight": args.crash_pos_weight,
-                    "validation_crash_bce": crash_bce,
-                    "validation_reward_mse": reward_error,
-                    "validation_three_step_reward_mse": rollout_reward,
-                    "validation_done_bce": done_error,
-                },
-                args.output / "world_model.pt",
+        if (epoch + 1) % args.driving_every == 0 or epoch + 1 == args.epochs:
+            score, arrived, crashed, timed_out = driving_score(
+                driving_env,
+                model,
+                range(
+                    args.driving_seed,
+                    args.driving_seed + args.driving_episodes,
+                ),
             )
-    print(f"best epoch={best_epoch}, validation rollout score={best_rollout_error:.5f}")
+            print(
+                f"driving: score={score}, arrivals={arrived}, "
+                f"crashes={crashed}, timeouts={timed_out}",
+                flush=True,
+            )
+            if best_epoch == 0 or score > best_driving:
+                best_driving = score
+                best_epoch = epoch + 1
+                torch.save(
+                    {
+                        "model": model.state_dict(),
+                        "config": {
+                            "num_actions": model.num_actions,
+                            "latent_dim": 128,
+                            "image_size": 84,
+                            "frames": 2,
+                        },
+                        "env_config": env_config,
+                        "seed": args.seed,
+                        "collected_episodes": args.episodes,
+                        "epoch": best_epoch,
+                        "crash_weight": args.crash_weight,
+                        "crash_pos_weight": args.crash_pos_weight,
+                        "validation_crash_bce": crash_bce,
+                        "validation_reward_mse": reward_error,
+                        "validation_three_step_reward_mse": rollout_reward,
+                        "validation_done_bce": done_error,
+                        "driving_score": score,
+                        "driving_seed": args.driving_seed,
+                        "driving_episodes": args.driving_episodes,
+                    },
+                    args.output / "world_model.pt",
+                )
+    driving_env.close()
+    print(f"best epoch={best_epoch}, driving score={best_driving}")
     checkpoint = torch.load(
         args.output / "world_model.pt", map_location=device, weights_only=True
     )
