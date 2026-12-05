@@ -9,25 +9,29 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from env.intersection import CustomEnv
 from env_config import train_config
-from mpc.kinematic_model import KinematicWorldModel
-from mpc.observations import driving_input, frame
 from mpc.world_model import WorldModel
 
 
-def collect(env, episodes, seed, mode="image"):
+def frame(env):
+    return np.array(
+        Image.fromarray(env.render()).resize((84, 84), Image.Resampling.BILINEAR)
+    )
+
+
+def collect(env, episodes, seed):
     rng = np.random.default_rng(seed)
     slower = env.action_type.actions_indexes["SLOWER"]
     others = [a for a in range(env.action_space["drive"].n) if a != slower]
     rows = []
     for episode in range(episodes):
         env.reset(seed=seed + episode)
-        previous = frame(env) if mode == "image" else None
+        previous = current = frame(env)
         brake_chance = rng.uniform(0.0, 0.6)
         brake_steps = 0
         while True:
             target = int(rng.integers(len(env._requestable_vehicles()) + 1))
             env.request_intent(target)
-            observation = driving_input(env, mode, previous)
+            observation = np.stack((previous, frame(env)))
             # action = int(rng.integers(env.action_space["drive"].n))
             if brake_steps == 0 and rng.random() < brake_chance:
                 brake_steps = int(rng.integers(1, 4))
@@ -37,9 +41,7 @@ def collect(env, episodes, seed, mode="image"):
             else:
                 action = int(rng.choice(others))
             _, reward, terminated, truncated, info = env.step(action)
-            following = frame(env) if mode == "image" else driving_input(env, mode)
-            if mode == "kinematics":
-                reward += env.config["request_cost"] * info["cars_asked"]
+            following = frame(env)
             rows.append(
                 (
                     observation,
@@ -51,8 +53,7 @@ def collect(env, episodes, seed, mode="image"):
                     info["crashed"],
                 )
             )
-            if mode == "image":
-                previous = following
+            previous, current = current, following
             if terminated or truncated:
                 break
     return TensorDataset(*(torch.from_numpy(np.stack(field)) for field in zip(*rows)))
@@ -72,12 +73,6 @@ def per_sample_image_errors(images, targets):
     ).clamp_min(1)
 
 
-def reconstruction_errors(model, predictions, targets):
-    if model.observation_mode == "image":
-        return per_sample_image_errors(predictions, targets)
-    return (predictions - targets.float()).square().mean((1, 2)), None
-
-
 def training_windows(dataset, horizon=3):
     return torch.arange(max(0, len(dataset) - horizon + 1))
 
@@ -94,28 +89,25 @@ def sequence_starts(dataset, horizon=3):
 
 
 @torch.no_grad()
-def evaluate(model, dataset, crash_weight=1.0, crash_pos_weight=20.0):
+def evaluate(model, dataset, crash_weight=1.0):
     model.eval()
     device = next(model.parameters()).device
     image_error = colored_error = current_colored_error = reward_error = 0.0
-    crash_error = safe_error = done_error = crash_bce = 0.0
+    crash_error = safe_error = 0.0
     crash_count = safe_count = 0
-    crash_weight_tensor = torch.tensor(crash_pos_weight, device=device)
-    for frames, actions, rewards, targets, terminated, truncated, crashed in DataLoader(
+    for frames, actions, rewards, targets, _, _, crashed in DataLoader(
         dataset, batch_size=32
     ):
-        frames, actions, rewards, targets, terminated, truncated, crashed = (
-            tensor.to(device) for tensor in (frames, actions, rewards, targets, terminated, truncated, crashed)
+        frames, actions, rewards, targets, crashed = (
+            tensor.to(device) for tensor in (frames, actions, rewards, targets, crashed)
         )
         latent = model.encode(frames)
-        next_latent, predicted_rewards, done_logits, crash_logits = model.predict(latent, actions)
+        next_latent, predicted_rewards, _, _ = model.predict(latent, actions)
         images = model.decode(next_latent)
-        if model.observation_mode == "image":
-            batch_image_error, batch_colored_error = image_errors(images, targets)
-            _, batch_current_colored_error = image_errors(model.decode(latent), frames[:, 1])
-        else:
-            batch_image_error = F.mse_loss(images, targets.float())
-            batch_colored_error = batch_current_colored_error = torch.tensor(0.0)
+        batch_image_error, batch_colored_error = image_errors(images, targets)
+        _, batch_current_colored_error = image_errors(
+            model.decode(latent), frames[:, 1]
+        )
         image_error += batch_image_error.item() * len(frames)
         colored_error += batch_colored_error.item() * len(frames)
         current_colored_error += batch_current_colored_error.item() * len(frames)
@@ -123,10 +115,6 @@ def evaluate(model, dataset, crash_weight=1.0, crash_pos_weight=20.0):
         reward_error += squared_reward_error.sum().item()
         crash_error += squared_reward_error[crashed].sum().item()
         safe_error += squared_reward_error[~crashed].sum().item()
-        done_error += F.binary_cross_entropy_with_logits(done_logits, (terminated | truncated).float(), reduction="sum").item()
-        crash_bce += F.binary_cross_entropy_with_logits(
-            crash_logits, crashed.float(), pos_weight=crash_weight_tensor, reduction="sum"
-        ).item()
         crash_count += crashed.sum().item()
         safe_count += (~crashed).sum().item()
     return (
@@ -137,8 +125,6 @@ def evaluate(model, dataset, crash_weight=1.0, crash_pos_weight=20.0):
         crash_error / crash_count if crash_count else float("nan"),
         safe_error / safe_count if safe_count else float("nan"),
         (crash_weight * crash_error + safe_error) / len(dataset),
-        done_error / len(dataset),
-        crash_bce / len(dataset),
     )
 
 
@@ -156,10 +142,9 @@ def rollout_error(model, dataset, starts, horizon=3):
             latent, prediction, done_logits, crash_logits = model.predict(
                 latent, actions[indices + step].to(device)
             )
-            target = targets[indices + step].to(device).float()
-            if model.observation_mode == "image":
-                target = target / 255
-            image_error += F.mse_loss(model.decode(latent), target).item() * len(indices)
+            image_error += F.mse_loss(
+                model.decode(latent), targets[indices + step].to(device).float() / 255
+            ).item() * len(indices)
             reward_error += F.mse_loss(
                 prediction, rewards[indices + step].to(device).float()
             ).item() * len(indices)
@@ -205,16 +190,9 @@ def main():
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--crash-weight", type=float, default=1.0)
     parser.add_argument("--crash-pos-weight", type=float, default=20.0)
-    parser.add_argument("--mode", choices=("kinematics", "image"), default="kinematics")
-    parser.add_argument("--data", type=Path)
-    parser.add_argument("--output", type=Path)
+    parser.add_argument("--data", type=Path, default=Path("runs/data/world_model.pt"))
+    parser.add_argument("--output", type=Path, default=Path("runs/world_model"))
     args = parser.parse_args()
-    args.data = args.data or Path(
-        "runs/data/kinematics.pt" if args.mode == "kinematics" else "runs/data/world_model.pt"
-    )
-    args.output = args.output or Path(
-        "runs/kinematics_model" if args.mode == "kinematics" else "runs/world_model"
-    )
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")
     if not np.isfinite(args.crash_weight) or args.crash_weight < 1:
@@ -236,7 +214,6 @@ def main():
                 cached["env_config"] != env_config
                 or cached["episodes"] != args.episodes
                 or cached["seed"] != args.seed
-                or cached.get("observation_mode", "image") != args.mode
             ):
                 parser.error(
                     f"cached data settings differ: {args.data}; choose another --data path"
@@ -247,9 +224,9 @@ def main():
         else:
             validation_episodes = max(1, args.episodes // 5)
             training_episodes = args.episodes - validation_episodes
-            training = collect(env, training_episodes, args.seed, args.mode)
+            training = collect(env, training_episodes, args.seed)
             validation = collect(
-                env, validation_episodes, args.seed + training_episodes, args.mode
+                env, validation_episodes, args.seed + training_episodes
             )
             args.data.parent.mkdir(parents=True, exist_ok=True)
             torch.save(
@@ -257,15 +234,13 @@ def main():
                     "env_config": env_config,
                     "episodes": args.episodes,
                     "seed": args.seed,
-                    "observation_mode": args.mode,
                     "training": training.tensors,
                     "validation": validation.tensors,
                 },
                 args.data,
             )
             print(f"saved episodes to {args.data}", flush=True)
-        model_type = KinematicWorldModel if args.mode == "kinematics" else WorldModel
-        model = model_type(env.action_space["drive"].n).to(device)
+        model = WorldModel(env.action_space["drive"].n).to(device)
         slower = env.action_type.actions_indexes["SLOWER"]
     finally:
         env.close()
@@ -281,7 +256,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     crash_pos_weight = torch.tensor(args.crash_pos_weight, device=device)
-    best_direct_error = float("inf")
+    best_rollout_error = float("inf")
     best_epoch = 0
     for epoch in range(args.epochs):
         model.train()
@@ -289,13 +264,10 @@ def main():
         for indices in DataLoader(training_starts, batch_size=32, shuffle=True):
             frames = training.tensors[0][indices].to(device)
             latent = model.encode(frames)
-            if args.mode == "image":
-                current_image_error, current_colored_error = image_errors(
-                    model.decode(latent), frames[:, 1]
-                )
-                loss = current_image_error + 50 * current_colored_error
-            else:
-                loss = latent.sum() * 0
+            current_image_error, current_colored_error = image_errors(
+                model.decode(latent), frames[:, 1]
+            )
+            loss = current_image_error + 50 * current_colored_error
             alive = torch.ones(len(indices), device=device)
             for step in range(3):
                 batch = indices + step
@@ -305,13 +277,13 @@ def main():
                 latent, predicted_rewards, done_logits, crash_logits = model.predict(
                     latent, actions
                 )
-                image_error, colored_error = reconstruction_errors(
-                    model, model.decode(latent), targets
+                image_error, colored_error = per_sample_image_errors(
+                    model.decode(latent), targets
                 )
                 done = terminated | truncated
                 step_loss = (
-                    image_error * (10 if args.mode == "kinematics" else 1)
-                    + (0 if colored_error is None else 50 * colored_error)
+                    image_error
+                    + 50 * colored_error
                     + (predicted_rewards - rewards.float()).square()
                     * (1 + (args.crash_weight - 1) * crashed.float())
                     + F.binary_cross_entropy_with_logits(
@@ -338,29 +310,30 @@ def main():
             crash_error,
             safe_error,
             weighted_error,
-            direct_done,
-            direct_crash,
-        ) = evaluate(model, validation, args.crash_weight, args.crash_pos_weight)
+        ) = evaluate(model, validation, args.crash_weight)
         rollout_image, rollout_reward, done_error, crash_recall, crash_bce = (
             rollout_error(model, validation, validation_starts)
         )
         crash_if_taken, crash_if_braked = crash_contrast(model, validation, slower)
         print(
-            f"Epoch {epoch + 1}: train={total / len(training_starts):.5f}, validation {'state' if args.mode == 'kinematics' else 'image'}={image_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}, weighted reward={weighted_error:.5f}, direct done={direct_done:.5f}, crash={direct_crash:.5f}, three-step state/image={rollout_image:.5f}, reward={rollout_reward:.5f}, done={done_error:.5f}, crash={crash_bce:.5f}, crash recall={crash_recall:.1%}",
+            f"Epoch {epoch + 1}: train={total / len(training_starts):.5f}, validation image={image_error:.5f}, colored={colored_error:.5f}, current colored={current_colored_error:.5f}, reward={reward_error:.5f}, crash reward={crash_error:.5f}, noncrash reward={safe_error:.5f}, weighted reward={weighted_error:.5f}, three-step image={rollout_image:.5f}, reward={rollout_reward:.5f}, done={done_error:.5f}, crash={crash_bce:.5f}, crash recall={crash_recall:.1%}",
             f"before real crashes P(crash) as driven={crash_if_taken:.2f} vs if braked={crash_if_braked:.2f}",
             flush=True,
         )
-        if best_epoch == 0 or weighted_error + direct_done + direct_crash < best_direct_error:
-            best_direct_error = weighted_error + direct_done + direct_crash
+        if (
+            best_epoch == 0
+            or rollout_reward + done_error + crash_bce < best_rollout_error
+        ):
+            best_rollout_error = rollout_reward + done_error + crash_bce
             best_epoch = epoch + 1
             torch.save(
                 {
                     "model": model.state_dict(),
                     "config": {
                         "num_actions": model.num_actions,
-                        "latent_dim": model.latent_dim if args.mode == "kinematics" else 128,
-                        "observation_mode": args.mode,
-                        **({"image_size": 84, "frames": 2} if args.mode == "image" else {}),
+                        "latent_dim": 128,
+                        "image_size": 84,
+                        "frames": 2,
                     },
                     "env_config": env_config,
                     "seed": args.seed,
@@ -368,14 +341,14 @@ def main():
                     "epoch": best_epoch,
                     "crash_weight": args.crash_weight,
                     "crash_pos_weight": args.crash_pos_weight,
-                    "validation_crash_bce": direct_crash,
+                    "validation_crash_bce": crash_bce,
                     "validation_reward_mse": reward_error,
                     "validation_three_step_reward_mse": rollout_reward,
-                    "validation_done_bce": direct_done,
+                    "validation_done_bce": done_error,
                 },
                 args.output / "world_model.pt",
             )
-    print(f"best epoch={best_epoch}, validation direct score={best_direct_error:.5f}")
+    print(f"best epoch={best_epoch}, validation rollout score={best_rollout_error:.5f}")
     checkpoint = torch.load(
         args.output / "world_model.pt", map_location=device, weights_only=True
     )
@@ -383,19 +356,6 @@ def main():
     print(
         f"three step validation (image, reward, done, crash recall, crash): {rollout_error(model, validation, validation_starts)}"
     )
-    if args.mode == "image":
-        with torch.no_grad():
-            indices = torch.linspace(0, len(validation) - 1, min(5, len(validation))).long()
-            predictions, _ = model(
-                validation.tensors[0][indices].to(device),
-                validation.tensors[1][indices].to(device),
-            )
-            for index, predicted, actual in zip(indices.tolist(), predictions, validation.tensors[3][indices]):
-                pair = np.concatenate(
-                    ((predicted.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8), actual.numpy()),
-                    axis=1,
-                )
-                Image.fromarray(pair).save(args.output / f"prediction_target_{index}.png")
     with torch.no_grad():
         latents = model.encode(validation.tensors[0][:32].to(device))
         reward_stds = [
@@ -410,6 +370,24 @@ def main():
             f"validation latent std={latents.std(dim=0, unbiased=False).mean().item():.6g}, "
             f"reward std by action={reward_stds}"
         )
+    with torch.no_grad():
+        indices = torch.linspace(0, len(validation) - 1, min(5, len(validation))).long()
+        predictions, _ = model(
+            validation.tensors[0][indices].to(device),
+            validation.tensors[1][indices].to(device),
+        )
+        for index, predicted, actual in zip(
+            indices.tolist(), predictions, validation.tensors[3][indices]
+        ):
+            pair = np.concatenate(
+                (
+                    (predicted.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8),
+                    actual.numpy(),
+                ),
+                axis=1,
+            )
+            Image.fromarray(pair).save(args.output / f"prediction_target_{index}.png")
+
 
 if __name__ == "__main__":
     main()

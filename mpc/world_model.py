@@ -4,7 +4,6 @@ from torch.nn import functional as F
 
 
 class WorldModel(nn.Module):
-    observation_mode = "image"
     def __init__(self, num_actions: int, latent_dim: int = 128):
         super().__init__()
         self.num_actions = int(num_actions)
