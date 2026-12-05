@@ -28,12 +28,18 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
             observation = np.stack((previous, current))
             if crash_rows is not None:
                 with torch.no_grad():
-                    latent = planner.model.encode(torch.as_tensor(observation).unsqueeze(0))
+                    latent = planner.model.encode(
+                        torch.as_tensor(observation).unsqueeze(0)
+                    )
                     risks = {}
                     for name in ("FASTER", "SLOWER"):
-                        candidate = torch.tensor([env.action_type.actions_indexes[name]])
+                        candidate = torch.tensor(
+                            [env.action_type.actions_indexes[name]]
+                        )
                         logit = planner.model.predict(latent, candidate)[3]
-                        risks[name] = (logit - planner.mpc.crash_logit_offset).sigmoid().item()
+                        risks[name] = (
+                            (logit - planner.mpc.crash_logit_offset).sigmoid().item()
+                        )
             action = planner.predict(observation)
         step += 1
         if actions is not None:
@@ -41,14 +47,16 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
         _, reward, terminated, truncated, info = env.step(action)
         total += reward
         if crash_rows is not None and info["crashed"]:
-            crash_rows.append({
-                "horizon": planner.mpc.actor.horizon,
-                "seed": seed,
-                "step": step,
-                "action": names[action],
-                "p_crash_faster": risks["FASTER"],
-                "p_crash_slower": risks["SLOWER"],
-            })
+            crash_rows.append(
+                {
+                    "horizon": planner.mpc.actor.horizon,
+                    "seed": seed,
+                    "step": step,
+                    "action": names[action],
+                    "p_crash_faster": risks["FASTER"],
+                    "p_crash_slower": risks["SLOWER"],
+                }
+            )
         if terminated or truncated:
             crashed = bool(info["crashed"])
             arrived = bool(env.has_arrived(env.vehicle))
@@ -126,9 +134,17 @@ def main():
                 )
         config["diagnostics"].parent.mkdir(parents=True, exist_ok=True)
         with config["diagnostics"].open("w", newline="") as output:
-            writer = csv.DictWriter(output, fieldnames=(
-                "horizon", "seed", "step", "action", "p_crash_faster", "p_crash_slower"
-            ))
+            writer = csv.DictWriter(
+                output,
+                fieldnames=(
+                    "horizon",
+                    "seed",
+                    "step",
+                    "action",
+                    "p_crash_faster",
+                    "p_crash_slower",
+                ),
+            )
             writer.writeheader()
             writer.writerows(precrashes)
         print(f"saved {config['diagnostics']}")
