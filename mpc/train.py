@@ -82,7 +82,9 @@ def evaluate(model, dataset, crash_weight=1.0):
         next_latent, predicted_rewards, _ = model.predict(latent, actions)
         images = model.decode(next_latent)
         batch_image_error, batch_colored_error = image_errors(images, targets)
-        _, batch_current_colored_error = image_errors(model.decode(latent), frames[:, 1])
+        _, batch_current_colored_error = image_errors(
+            model.decode(latent), frames[:, 1]
+        )
         image_error += batch_image_error.item() * len(frames)
         colored_error += batch_colored_error.item() * len(frames)
         current_colored_error += batch_current_colored_error.item() * len(frames)
@@ -171,7 +173,9 @@ def main():
                 or cached["episodes"] != args.episodes
                 or cached["seed"] != args.seed
             ):
-                parser.error(f"cached data settings differ: {args.data}; choose another --data path")
+                parser.error(
+                    f"cached data settings differ: {args.data}; choose another --data path"
+                )
             training = TensorDataset(*cached["training"])
             validation = TensorDataset(*cached["validation"])
             print(f"loaded episodes from {args.data}", flush=True)
@@ -179,7 +183,9 @@ def main():
             validation_episodes = max(1, args.episodes // 5)
             training_episodes = args.episodes - validation_episodes
             training = collect(env, training_episodes, args.seed)
-            validation = collect(env, validation_episodes, args.seed + training_episodes)
+            validation = collect(
+                env, validation_episodes, args.seed + training_episodes
+            )
             args.data.parent.mkdir(parents=True, exist_ok=True)
             torch.save(
                 {
@@ -225,17 +231,21 @@ def main():
                 )
                 latent, predicted_rewards, done_logits = model.predict(latent, actions)
                 image_error, colored_error = image_errors(model.decode(latent), targets)
-                loss = loss + (
-                    image_error
-                    + 50 * colored_error
+                loss = (
+                    loss
                     + (
-                        (predicted_rewards - rewards.float()).square()
-                        * (1 + (args.crash_weight - 1) * crashed.float())
-                    ).mean()
-                    + F.binary_cross_entropy_with_logits(
-                        done_logits, (terminated | truncated).float()
+                        image_error
+                        + 50 * colored_error
+                        + (
+                            (predicted_rewards - rewards.float()).square()
+                            * (1 + (args.crash_weight - 1) * crashed.float())
+                        ).mean()
+                        + F.binary_cross_entropy_with_logits(
+                            done_logits, (terminated | truncated).float()
+                        )
                     )
-                ) / 3
+                    / 3
+                )
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -290,9 +300,9 @@ def main():
     with torch.no_grad():
         latents = model.encode(validation.tensors[0][:32].to(device))
         reward_stds = [
-            model.predict(
-                latents, torch.full((len(latents),), action, device=device)
-            )[1]
+            model.predict(latents, torch.full((len(latents),), action, device=device))[
+                1
+            ]
             .std(unbiased=False)
             .item()
             for action in range(model.num_actions)
