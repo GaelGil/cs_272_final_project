@@ -7,16 +7,16 @@ import torch
 
 from env.intersection import CustomEnv
 from env_config import train_config
+from mpc.kinematic_model import load_model
+from mpc.observations import driving_input, frame
 from mpc.planner import Planner
-from mpc.train import frame
-from mpc.world_model import WorldModel
 from request_policy.DQN import DQN
 
 
 def main():
     config = {
-        "checkpoint": Path("runs/world_model/world_model.pt"),
-        "request_checkpoint": Path("runs/request_policy/dqn.pt"),
+        "checkpoint": Path("runs/kinematics_model/world_model.pt"),
+        "request_checkpoint": Path("runs/request_policy_kinematics/dqn.pt"),
         "episodes": 10,
         "seed": 2007,
         "horizon": 4,
@@ -33,13 +33,7 @@ def main():
     torch.manual_seed(config["seed"])
     rng = np.random.default_rng(config["seed"])
     checkpoint = torch.load(config["checkpoint"], map_location="cpu", weights_only=True)
-    ckpt_config = checkpoint["config"]
-    if ckpt_config["image_size"] != 84 or ckpt_config["frames"] != 2:
-        print("this demo expects two 84x84 frames")
-
-    model = WorldModel(ckpt_config["num_actions"], ckpt_config["latent_dim"])
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    model = load_model(checkpoint)
     if "env_config" not in checkpoint:
         print(
             "checkpoint has no saved environment config; using env_config.py",
@@ -82,7 +76,7 @@ def main():
                         else int(config["requests"] == "closest" and count > 0)
                     )
                 env.request_intent(target)
-                action = planner.predict(np.stack((previous, frame(env))))
+                action = planner.predict(driving_input(env, model.observation_mode, previous))
                 _, reward, terminated, truncated, info = env.step(action)
                 following = frame(env)
                 previous, current = current, following

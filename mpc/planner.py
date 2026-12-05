@@ -76,21 +76,17 @@ class Planner:
         self.mpc.crash_logit_offset = math.log(crash_pos_weight)
 
     @torch.no_grad()
-    def predict(self, frames):
-        """return one driving action for uint8 frames shaped
-
-        the previous frame no arrow but the current frame contains the
-        requested arrow if any.
-        call again after each environment step.
-        """
+    def predict(self, observation):
+        """Return one driving action from the model's observation format."""
         self.mpc.device = next(self.model.parameters()).device
-        frames = torch.as_tensor(frames, device=self.mpc.device)
-        if frames.shape != (2, 84, 84, 3):
-            raise ValueError("expected two RGB frames with shape (2, 84, 84, 3)")
+        observation = torch.as_tensor(observation, device=self.mpc.device)
+        expected = (11, 12) if self.model.observation_mode == "kinematics" else (2, 84, 84, 3)
+        if tuple(observation.shape) != expected:
+            raise ValueError(f"expected observation shape {expected}")
         training = self.model.training
         self.model.eval()
         try:
-            latent = self.model.encode(frames.unsqueeze(0))
+            latent = self.model.encode(observation.unsqueeze(0))
             action, _, _, _ = self.mpc.acting_step(latent, {}, None)
             return int(action.item())
         finally:

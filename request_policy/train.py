@@ -9,8 +9,9 @@ from PIL import Image
 
 from env.intersection import CustomEnv
 from env_config import train_config
+from mpc.kinematic_model import load_model
+from mpc.observations import driving_input
 from mpc.planner import Planner
-from mpc.world_model import WorldModel
 from request_policy.DQN import DQN
 
 
@@ -32,7 +33,7 @@ def collect(env, dqn, planner, timesteps, seed):
         while True:
             target, _ = dqn.predict(current)
             env.request_intent(target)
-            action = planner.predict(np.stack((previous, frame(env))))
+            action = planner.predict(driving_input(env, planner.model.observation_mode, previous))
             _, reward, terminated, truncated, info = env.step(action)
             following = frame(env)
             dqn.observe(current, target, reward, following, terminated, truncated)
@@ -71,10 +72,10 @@ def main():
     parser.add_argument("--timesteps", type=int, default=10000)
     parser.add_argument("--request-cost", type=float, default=0.05)
     parser.add_argument(
-        "--checkpoint", type=Path, default=Path("runs/world_model/world_model.pt")
+        "--checkpoint", type=Path, default=Path("runs/kinematics_model/world_model.pt")
     )
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--output", type=Path, default=Path("runs/request_policy"))
+    parser.add_argument("--output", type=Path, default=Path("runs/request_policy_kinematics"))
     args = parser.parse_args()
     if not args.checkpoint.is_file():
         parser.error(f"world model checkpoint not found: {args.checkpoint}")
@@ -91,9 +92,7 @@ def main():
     config = checkpoint["config"]
     if env.action_space["drive"].n != config["num_actions"]:
         raise ValueError("checkpoint driving actions do not match the environment")
-    model = WorldModel(config["num_actions"], config["latent_dim"])
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    model = load_model(checkpoint)
     planner = Planner(model)
     dqn = DQN(
         request_action_space,

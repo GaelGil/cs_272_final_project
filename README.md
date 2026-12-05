@@ -4,11 +4,28 @@
 
 ## Environment Code 
 
-Left arrow the 
+- `env/intersection.py` — `CustomEnv`, a subclass of `highway_env`'s `IntersectionEnv` that adds intent arrows so the ego vehicle can observe other cars' intended maneuvers.
+- `env/__init__.py` — registers the environment as `cs272-intent-intersection-v0`.
+- `env_config.py` — shared config (traffic speed/count, intent-arrow settings, `max_requestable_vehicles`, episode duration).
+- `env/demo.py` — script to run and visualize the environment.
 
 ## Agent Code
 
+- `mpc/` — the driving agent (random-shooting MPC):
+  - `world_model.py` / `kinematic_model.py` — learned image world model and kinematic transition model.
+  - `observations.py` — observation preprocessing (frames, driving input).
+  - `planner.py` — random-shooting MPC planner.
+  - `train.py` — trains the world model from collected rollouts.
+  - `evaluate.py` / `demo.py` — evaluation and interactive demo.
+- `request_policy/` — the communication/request agent:
+  - `DQN.py` / `QNetwork.py` — DQN that chooses `none / ask-left / ask-right / ask-straight`, with a per-request cost.
+  - `train.py` — trains the request policy against the MPC driving agent.
+
 ## Trained Models
+
+- `runs/world_model/world_model.pt` (plus variants in `runs/wm_*`, `runs/leaky_relu`, `runs/updated_model`, `runs/reconstruct_wm`) — trained world-model checkpoints.
+- `runs/request_policy/dqn.pt` — trained DQN request-policy weights.
+- `runs/request_policy/history.json` — request-policy training history/metrics.
 
 ## Raw Data
 

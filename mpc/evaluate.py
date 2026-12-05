@@ -6,22 +6,22 @@ import numpy as np
 import torch
 
 from env.intersection import CustomEnv
+from mpc.kinematic_model import load_model
+from mpc.observations import driving_input, frame
 from mpc.planner import Planner
-from mpc.train import frame
-from mpc.world_model import WorldModel
 
 
 def run_episode(env, planner, seed):
     torch.manual_seed(seed)
     env.reset(seed=seed)
     if not isinstance(planner, str):
-        previous = current = frame(env)
+        previous = frame(env) if planner.model.observation_mode == "image" else None
     total = 0.0
     while True:
         action = (
             env.action_type.actions_indexes[planner]
             if isinstance(planner, str)
-            else planner.predict(np.stack((previous, current)))
+            else planner.predict(driving_input(env, planner.model.observation_mode, previous))
         )
         _, reward, terminated, truncated, info = env.step(action)
         total += reward
@@ -29,13 +29,13 @@ def run_episode(env, planner, seed):
             crashed = bool(info["crashed"])
             arrived = bool(env.has_arrived(env.vehicle))
             return total, crashed, arrived, bool(truncated and not (crashed or arrived))
-        if not isinstance(planner, str):
-            previous, current = current, frame(env)
+        if not isinstance(planner, str) and previous is not None:
+            previous = frame(env)
 
 
 def main():
     config = {
-        "checkpoint": Path("runs/world_model/world_model.pt"),
+        "checkpoint": Path("runs/kinematics_model/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
     }
@@ -54,10 +54,7 @@ def main():
         raise ValueError(f"evaluation seeds overlap collection seeds {start}-{end}")
 
     torch.set_num_threads(1)
-    model_config = checkpoint["config"]
-    model = WorldModel(model_config["num_actions"], model_config["latent_dim"])
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    model = load_model(checkpoint)
     env = CustomEnv(
         config={**checkpoint["env_config"], "offscreen_rendering": True},
         render_mode="rgb_array",
