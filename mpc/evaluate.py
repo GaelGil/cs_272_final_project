@@ -67,7 +67,7 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
 
 def main():
     config = {
-        "checkpoint": Path("runs/world_model/world_model.pt"),
+        "checkpoint": Path("runs/world_model_new/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
         "diagnostics": Path("runs/mpc_precrash.csv"),
@@ -110,7 +110,10 @@ def main():
             ("MPC horizon 1", Planner(model, horizon=1)),
             ("MPC horizon 3", Planner(model, horizon=3)),
         ] + [
-            (f"MPC horizon 4 risk {weight}", Planner(model, horizon=4, risk_weight=weight))
+            (
+                f"MPC horizon 4 risk {weight}",
+                Planner(model, horizon=4, risk_weight=weight),
+            )
             for weight in (0, 1, 2.5, 5, 10)
         ]
         for name, planner in planners:
