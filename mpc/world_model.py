@@ -28,6 +28,7 @@ class WorldModel(nn.Module):
             nn.Linear(128, 1),
         )
         self.done_head = nn.Linear(latent_dim + num_actions, 1)
+        self.crash_head = nn.Linear(latent_dim + num_actions, 1)
         self.decoder = nn.Sequential(
             nn.Linear(latent_dim, 64 * 11 * 11),
             nn.ReLU(),
@@ -55,11 +56,12 @@ class WorldModel(nn.Module):
             self.dynamics(inputs),
             self.reward_head(inputs).squeeze(-1),
             self.done_head(inputs).squeeze(-1),
+            self.crash_head(inputs).squeeze(-1),
         )
 
     def decode(self, latent):
         return self.decoder(latent).permute(0, 2, 3, 1)
 
     def forward(self, frames, action):
-        latent, reward, _ = self.predict(self.encode(frames), action)
+        latent, reward, _, _ = self.predict(self.encode(frames), action)
         return self.decode(latent), reward

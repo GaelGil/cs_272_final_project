@@ -14,13 +14,13 @@ from mpc.world_model import WorldModel
 def run_episode(env, planner, seed):
     torch.manual_seed(seed)
     env.reset(seed=seed)
-    if planner is not None:
+    if not isinstance(planner, str):
         previous = current = frame(env)
     total = 0.0
     while True:
         action = (
-            env.action_type.actions_indexes["FASTER"]
-            if planner is None
+            env.action_type.actions_indexes[planner]
+            if isinstance(planner, str)
             else planner.predict(np.stack((previous, current)))
         )
         _, reward, terminated, truncated, info = env.step(action)
@@ -29,13 +29,13 @@ def run_episode(env, planner, seed):
             crashed = bool(info["crashed"])
             arrived = bool(env.has_arrived(env.vehicle))
             return total, crashed, arrived, bool(truncated and not (crashed or arrived))
-        if planner is not None:
+        if not isinstance(planner, str):
             previous, current = current, frame(env)
 
 
 def main():
     config = {
-        "checkpoint": Path("runs/wm_10car_leaky1/world_model.pt"),
+        "checkpoint": Path("runs/world_model/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
     }
@@ -71,9 +71,11 @@ def main():
             f"cars={env.config['initial_vehicle_count']}, destination={env.config['destination']}"
         )
         for name, planner in (
-            ("always faster", None),
+            ("always faster", "FASTER"),
+            ("always slower", "SLOWER"),
             ("MPC horizon 1", Planner(model, horizon=1)),
             ("MPC horizon 3", Planner(model, horizon=3)),
+            ("MPC horizon 4", Planner(model, horizon=4)),
         ):
             results = [
                 run_episode(env, planner, seed)
