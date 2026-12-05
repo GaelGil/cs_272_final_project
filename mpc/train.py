@@ -5,7 +5,7 @@ import numpy as np
 import torch
 from PIL import Image
 from torch.nn import functional as F
-from torch.utils.data import DataLoader, TensorDataset
+from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
 
 from env.intersection import CustomEnv
 from env_config import train_config
@@ -18,12 +18,16 @@ def frame(env):
     )
 
 
-def collect(env, episodes, seed):
+def collect(env, episodes, seed, collectors):
     rng = np.random.default_rng(seed)
+    actions = range(env.action_space["drive"].n)
+    faster = env.action_type.actions_indexes["FASTER"]
     slower = env.action_type.actions_indexes["SLOWER"]
-    others = [a for a in range(env.action_space["drive"].n) if a != slower]
+    others = [a for a in actions if a != slower]
     rows = []
+    counts = dict.fromkeys(collectors, 0)
     for episode in range(episodes):
+        policy = collectors[episode % len(collectors)]
         env.reset(seed=seed + episode)
         previous = current = frame(env)
         brake_chance = rng.uniform(0.0, 0.6)
@@ -32,14 +36,20 @@ def collect(env, episodes, seed):
             target = int(rng.integers(len(env._requestable_vehicles()) + 1))
             env.request_intent(target)
             observation = np.stack((previous, frame(env)))
-            # action = int(rng.integers(env.action_space["drive"].n))
-            if brake_steps == 0 and rng.random() < brake_chance:
-                brake_steps = int(rng.integers(1, 4))
-            if brake_steps > 0:
+            if policy == "uniform":
+                action = int(rng.integers(len(actions)))
+            elif policy == "faster":
+                action = faster
+            elif policy == "slower":
                 action = slower
-                brake_steps -= 1
             else:
-                action = int(rng.choice(others))
+                if brake_steps == 0 and rng.random() < brake_chance:
+                    brake_steps = int(rng.integers(1, 4))
+                if brake_steps > 0:
+                    action = slower
+                    brake_steps -= 1
+                else:
+                    action = int(rng.choice(others))
             _, reward, terminated, truncated, info = env.step(action)
             reward += env.config["request_cost"] * info["cars_asked"]
             following = frame(env)
@@ -54,9 +64,11 @@ def collect(env, episodes, seed):
                     info["crashed"],
                 )
             )
+            counts[policy] += 1
             previous, current = current, following
             if terminated or truncated:
                 break
+    print(f"transitions by policy: {counts}", flush=True)
     return TensorDataset(*(torch.from_numpy(np.stack(field)) for field in zip(*rows)))
 
 
@@ -201,11 +213,20 @@ def main():
     parser.add_argument("--crash-pos-weight", type=float, default=20.0)
     parser.add_argument("--data", type=Path, default=Path("runs/data/world_model.pt"))
     parser.add_argument("--output", type=Path, default=Path("runs/world_model"))
+    parser.add_argument(
+        "--collectors",
+        nargs="+",
+        default=["random", "uniform", "faster", "slower"],
+        choices=["random", "uniform", "faster", "slower"],
+    )
+    parser.add_argument("--near-crash-weight", type=float, default=3.0)
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")
     if not np.isfinite(args.crash_weight) or args.crash_weight < 1:
         parser.error("--crash-weight must be finite and at least 1")
+    if args.near_crash_weight < 0:
+        parser.error("--near-crash-weight must be non-negative")
     torch.manual_seed(args.seed)
     torch.set_num_threads(3)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -223,6 +244,7 @@ def main():
                 cached["env_config"] != env_config
                 or cached["episodes"] != args.episodes
                 or cached["seed"] != args.seed
+                or cached.get("collectors") != args.collectors
             ):
                 parser.error(
                     f"cached data settings differ: {args.data}; choose another --data path"
@@ -233,9 +255,9 @@ def main():
         else:
             validation_episodes = max(1, args.episodes // 5)
             training_episodes = args.episodes - validation_episodes
-            training = collect(env, training_episodes, args.seed)
+            training = collect(env, training_episodes, args.seed, args.collectors)
             validation = collect(
-                env, validation_episodes, args.seed + training_episodes
+                env, validation_episodes, args.seed + training_episodes, args.collectors
             )
             args.data.parent.mkdir(parents=True, exist_ok=True)
             torch.save(
@@ -243,6 +265,7 @@ def main():
                     "env_config": env_config,
                     "episodes": args.episodes,
                     "seed": args.seed,
+                    "collectors": args.collectors,
                     "training": training.tensors,
                     "validation": validation.tensors,
                 },
@@ -262,6 +285,12 @@ def main():
     validation_starts = sequence_starts(validation)
     if not len(training_starts) or not len(validation_starts):
         parser.error("need at least one three-step sequence in each split")
+    crashed = training.tensors[6]
+    near = torch.zeros(len(crashed), dtype=torch.bool)
+    window = min(5, len(crashed))
+    near[: len(crashed) - window + 1] = crashed.unfold(0, window, 1).any(1)
+    weights = 1 + args.near_crash_weight * near[training_starts].float()
+    sampler = WeightedRandomSampler(weights, len(training_starts), replacement=True)
     args.output.mkdir(parents=True, exist_ok=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     crash_pos_weight = torch.tensor(args.crash_pos_weight, device=device)
@@ -270,7 +299,9 @@ def main():
     for epoch in range(args.epochs):
         model.train()
         total = 0.0
-        for indices in DataLoader(training_starts, batch_size=32, shuffle=True):
+        for indices in DataLoader(
+            training_starts, batch_size=32, sampler=sampler
+        ):
             frames = training.tensors[0][indices].to(device)
             latent = model.encode(frames)
             current_image_error, current_colored_error = image_errors(
