@@ -27,7 +27,6 @@ def collect(
     collectors,
     planner=None,
     episode_offset=0,
-    request_zero_prob=0.5,
     add_request_cost_back=True,
 ):
     rng = np.random.default_rng(seed)
@@ -45,10 +44,7 @@ def collect(
         brake_chance = rng.uniform(0.0, 0.6)
         brake_steps = 0
         while True:
-            if request_zero_prob and rng.random() < request_zero_prob:
-                target = 0
-            else:
-                target = int(rng.integers(len(env._requestable_vehicles()) + 1))
+            target = len(env._requestable_vehicles())
             replies = env.request_intent(target)
             message = intent_message(replies, env.num_prox_cars)
             observation = np.stack((previous, frame(env)))
@@ -248,7 +244,12 @@ def main():
     )
     parser.add_argument("--planner-checkpoint", type=Path)
     parser.add_argument("--intent-dim", type=int, default=50)
-    parser.add_argument("--request-zero-prob", type=float, default=0.5)
+    parser.add_argument(
+        "--request-zero-prob",
+        type=float,
+        default=0.0,
+        help="deprecated and ignored; all eligible intents are always collected",
+    )
     parser.add_argument(
         "--add-request-cost-back",
         action=argparse.BooleanOptionalAction,
@@ -272,8 +273,6 @@ def main():
         parser.error("--crash-weight must be finite and at least 1")
     if args.intent_dim < 0:
         parser.error("--intent-dim must be non-negative")
-    if not 0 <= args.request_zero_prob <= 1:
-        parser.error("--request-zero-prob must be between 0 and 1")
     if args.near_crash_weight < 0:
         parser.error("--near-crash-weight must be non-negative")
     if (
@@ -301,7 +300,7 @@ def main():
                 or cached["episodes"] != args.episodes
                 or cached["seed"] != args.seed
                 or cached.get("collectors") != args.collectors
-                or cached.get("request_zero_prob") != args.request_zero_prob
+                or cached.get("request_mode") != "all_eligible"
                 or cached.get("add_request_cost_back") != args.add_request_cost_back
                 or len(cached["training"]) != 8
             ):
@@ -337,7 +336,6 @@ def main():
                 args.seed,
                 args.collectors,
                 collector_planner,
-                request_zero_prob=args.request_zero_prob,
                 add_request_cost_back=args.add_request_cost_back,
             )
             validation = collect(
@@ -347,7 +345,6 @@ def main():
                 args.collectors,
                 collector_planner,
                 training_episodes,
-                args.request_zero_prob,
                 args.add_request_cost_back,
             )
             args.data.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +354,7 @@ def main():
                     "episodes": args.episodes,
                     "seed": args.seed,
                     "collectors": args.collectors,
-                    "request_zero_prob": args.request_zero_prob,
+                    "request_mode": "all_eligible",
                     "add_request_cost_back": args.add_request_cost_back,
                     "training": training.tensors,
                     "validation": validation.tensors,

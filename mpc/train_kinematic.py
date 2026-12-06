@@ -32,7 +32,6 @@ def collect(
     episodes,
     seed,
     collectors,
-    request_zero_prob,
     add_request_cost_back,
 ):
     rng = np.random.default_rng(seed)
@@ -42,11 +41,7 @@ def collect(
         env.reset(seed=seed + episode)
         while True:
             count = len(env._requestable_vehicles())
-            target = (
-                0
-                if rng.random() < request_zero_prob
-                else int(rng.integers(count + 1))
-            )
+            target = count
             replies = env.request_intent(target)
             intents = intent_message(replies, env.num_prox_cars)
             state = extract_physical_state(env)
@@ -144,7 +139,12 @@ def main():
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--crash-pos-weight", type=float, default=20.0)
-    parser.add_argument("--request-zero-prob", type=float, default=0.5)
+    parser.add_argument(
+        "--request-zero-prob",
+        type=float,
+        default=0.0,
+        help="deprecated and ignored; all eligible intents are always collected",
+    )
     parser.add_argument("--request-cost", type=float, default=0.05)
     parser.add_argument(
         "--collectors",
@@ -164,8 +164,6 @@ def main():
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")
-    if not 0 <= args.request_zero_prob <= 1:
-        parser.error("--request-zero-prob must be between 0 and 1")
     if args.crash_pos_weight < 1 or args.request_cost < 0:
         parser.error("invalid crash weight or request cost")
 
@@ -184,7 +182,6 @@ def main():
             training_episodes,
             args.seed,
             args.collectors,
-            args.request_zero_prob,
             args.add_request_cost_back,
         )
         validation = collect(
@@ -192,7 +189,6 @@ def main():
             validation_episodes,
             args.seed + training_episodes,
             args.collectors,
-            args.request_zero_prob,
             args.add_request_cost_back,
         )
     finally:
@@ -205,7 +201,7 @@ def main():
             "episodes": args.episodes,
             "seed": args.seed,
             "collectors": args.collectors,
-            "request_zero_prob": args.request_zero_prob,
+            "request_mode": "all_eligible",
             "add_request_cost_back": args.add_request_cost_back,
             "training": training,
             "validation": validation,
