@@ -136,7 +136,7 @@ def main():
     )
     model.load_state_dict(checkpoint["model"])
     model.eval()
-    planner = Planner(model)
+    planner = Planner(model, risk_weight=6.5)
     dqn = DQN(
         request_action_space,
         learning_starts=500,
