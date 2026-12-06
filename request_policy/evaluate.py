@@ -9,7 +9,7 @@ import torch
 from env.intersection import CustomEnv
 from mpc.driver import load_planner
 from mpc.intent import intent_message
-from mpc.kinematic import extract_physical_state
+from mpc.kinematics.state import extract_physical_state
 from mpc.train import frame
 from request_policy.DQN import DQN
 
@@ -84,7 +84,7 @@ def main():
             "planner_checkpoint",
             "runs/world_model_kinematic/world_model.pt"
             if driver == "kinematic"
-            else "runs/world_model/world_model.pt",
+            else "runs/world_model_new/world_model.pt",
         )
     )
     if not checkpoint_path.is_file():
@@ -111,7 +111,9 @@ def main():
     selected_risk_weight = (
         args.risk_weight
         if args.risk_weight is not None
-        else request_config.get("risk_weight", 5.0)
+        else request_config.get(
+            "risk_weight", 5.0 if driver == "kinematic" else 6.5
+        )
     )
     planner, _, loaded_driver, risk_weight = load_planner(
         checkpoint_path,

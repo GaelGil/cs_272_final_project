@@ -16,7 +16,8 @@ If the AV could query the intent of the other cars at the intersection, it could
 ## Agent Code
 
 - `mpc/` — the driving agent (random shooting MPC):
-  - `world_model.py` / `kinematic_model.py` — learned image world model and kinematic transition model.
+  - `world_model.py` — the active learned image world model.
+  - `kinematics/` — optional experimental structured kinematic model and training tools.
   - `observations.py` — observation preprocessing (frames, driving input).
   - `planner.py` — random-shooting MPC planner.
   - `train.py` — trains the world model from collected rollouts.
@@ -27,7 +28,7 @@ If the AV could query the intent of the other cars at the intersection, it could
 
 ## Trained Models
 
-- `runs/world_model/world_model.pt` (plus variants in `runs/wm_*`, `runs/leaky_relu`, `runs/updated_model`, `runs/reconstruct_wm`) — trained world-model checkpoints.
+- `runs/world_model_new/world_model.pt` — the active image world-model checkpoint.
 - `runs/request_policy/dqn.pt` — trained DQN request policy weights.
 - `runs/request_policy/history.json` — request policy training history/metrics.
 

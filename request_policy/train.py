@@ -13,7 +13,7 @@ from env.intersection import CustomEnv
 from env_config import train_config
 from mpc.driver import load_planner
 from mpc.intent import intent_message
-from mpc.kinematic import extract_physical_state
+from mpc.kinematics.state import extract_physical_state
 from request_policy.DQN import DQN
 
 
@@ -142,7 +142,7 @@ def main():
     parser.add_argument("--extra-crash-penalty", type=float, default=0.0)
     parser.add_argument("--driver", choices=("image", "kinematic"), default="image")
     parser.add_argument("--checkpoint", type=Path)
-    parser.add_argument("--risk-weight", type=float, default=5)
+    parser.add_argument("--risk-weight", type=float)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
