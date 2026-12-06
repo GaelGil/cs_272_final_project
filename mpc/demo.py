@@ -1,4 +1,4 @@
-"""Watch a saved world model drive using random-shooting MPC."""
+"""watch a saved world model drive using random shooting MPC."""
 
 from pathlib import Path
 
@@ -88,9 +88,7 @@ def main():
                     )
                 replies = env.request_intent(target)
                 message = intent_message(replies, env.num_prox_cars)
-                action = planner.predict(
-                    np.stack((previous, frame(env))), message
-                )
+                action = planner.predict(np.stack((previous, frame(env))), message)
                 _, reward, terminated, truncated, info = env.step(action)
                 following = frame(env)
                 previous, current = current, following

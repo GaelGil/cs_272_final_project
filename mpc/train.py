@@ -36,7 +36,11 @@ def collect(env, episodes, seed, collectors, planner=None, episode_offset=0):
         brake_chance = rng.uniform(0.0, 0.6)
         brake_steps = 0
         while True:
-            target = int(rng.integers(len(env._requestable_vehicles()) + 1))
+            target = (
+                0
+                if rng.random() < 0.5
+                else int(rng.integers(len(env._requestable_vehicles()) + 1))
+            )
             replies = env.request_intent(target)
             message = intent_message(replies, env.num_prox_cars)
             observation = np.stack((previous, frame(env)))
@@ -78,9 +82,7 @@ def collect(env, episodes, seed, collectors, planner=None, episode_offset=0):
             previous, current = current, following
             if terminated or truncated:
                 break
-    print(
-        f"transitions by policy: {counts}; by action: {action_counts}", flush=True
-    )
+    print(f"transitions by policy: {counts}; by action: {action_counts}", flush=True)
     return TensorDataset(*(torch.from_numpy(np.stack(field)) for field in zip(*rows)))
 
 
@@ -164,9 +166,7 @@ def rollout_error(model, dataset, starts, horizon=3, crash_pos_weight=20.0):
     image_error = reward_error = done_error = crash_error = 0.0
     crash_count = detected_crashes = 0
     for indices in DataLoader(starts, batch_size=32):
-        latent = model.encode(
-            frames[indices].to(device), messages[indices].to(device)
-        )
+        latent = model.encode(frames[indices].to(device), messages[indices].to(device))
         for step in range(horizon):
             latent, prediction, done_logits, crash_logits = model.predict(
                 latent, actions[indices + step].to(device)
@@ -187,8 +187,10 @@ def rollout_error(model, dataset, starts, horizon=3, crash_pos_weight=20.0):
             ).item() * len(indices)
             crash_count += crash.sum().item()
             detected_crashes += (
-                (crash_prob(crash_logits, crash_pos_weight) >= 0.5) & crash
-            ).sum().item()
+                ((crash_prob(crash_logits, crash_pos_weight) >= 0.5) & crash)
+                .sum()
+                .item()
+            )
     count = len(starts) * horizon
     return (
         image_error / count,
@@ -244,7 +246,11 @@ def main():
         parser.error("--crash-weight must be finite and at least 1")
     if args.near_crash_weight < 0:
         parser.error("--near-crash-weight must be non-negative")
-    if "mpc" in args.collectors and not args.data.is_file() and not args.planner_checkpoint:
+    if (
+        "mpc" in args.collectors
+        and not args.data.is_file()
+        and not args.planner_checkpoint
+    ):
         parser.error("--planner-checkpoint is required when collecting with mpc")
     torch.manual_seed(args.seed)
     torch.set_num_threads(3)
@@ -287,10 +293,10 @@ def main():
                 collector_model.load_state_dict(planner_checkpoint["model"])
                 collector_model.eval()
                 if collector_model.num_actions != env.action_space["drive"].n:
-                    parser.error("planner checkpoint driving actions do not match the environment")
-                collector_planner = Planner(
-                    collector_model, horizon=4, risk_weight=5.0
-                )
+                    parser.error(
+                        "planner checkpoint driving actions do not match the environment"
+                    )
+                collector_planner = Planner(collector_model, horizon=4, risk_weight=5.0)
             validation_episodes = max(1, args.episodes // 5)
             training_episodes = args.episodes - validation_episodes
             training = collect(
@@ -317,9 +323,9 @@ def main():
                 args.data,
             )
             print(f"saved episodes to {args.data}", flush=True)
-        model = WorldModel(env.action_space["drive"].n, intent_dim=env.num_prox_cars * 5).to(
-            device
-        )
+        model = WorldModel(
+            env.action_space["drive"].n, intent_dim=env.num_prox_cars * 5
+        ).to(device)
         slower = env.action_type.actions_indexes["SLOWER"]
     finally:
         env.close()
@@ -337,13 +343,11 @@ def main():
     window = min(5, len(crashed))
     near[: len(crashed) - window + 1] = crashed.unfold(0, window, 1).any(1)
     first_actions = training.tensors[1][training_starts]
-    action_counts = torch.bincount(
-        first_actions, minlength=model.num_actions
-    ).float()
+    action_counts = torch.bincount(first_actions, minlength=model.num_actions).float()
     action_weights = action_counts.sum() / action_counts.clamp_min(1)
-    weights = (1 + args.near_crash_weight * near[training_starts].float()) * action_weights[
-        first_actions
-    ]
+    weights = (
+        1 + args.near_crash_weight * near[training_starts].float()
+    ) * action_weights[first_actions]
     print(
         f"training starts by action: {action_counts.tolist()}; "
         f"near-crash starts={int(near[training_starts].sum())}",
@@ -358,9 +362,7 @@ def main():
     for epoch in range(args.epochs):
         model.train()
         total = 0.0
-        for indices in DataLoader(
-            training_starts, batch_size=32, sampler=sampler
-        ):
+        for indices in DataLoader(training_starts, batch_size=32, sampler=sampler):
             frames = training.tensors[0][indices].to(device)
             messages = training.tensors[7][indices].to(device)
             latent = model.encode(frames, messages)
