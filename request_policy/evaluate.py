@@ -103,11 +103,16 @@ def main():
     ):
         raise ValueError(f"evaluation seeds overlap collection seeds {start}-{end}")
     torch.set_num_threads(1)
+    selected_risk_weight = (
+        args.risk_weight
+        if args.risk_weight is not None
+        else request_config.get("risk_weight", 5.0)
+    )
     planner, _, loaded_driver, risk_weight = load_planner(
         checkpoint_path,
         driver=driver,
         horizon=args.horizon,
-        risk_weight=args.risk_weight,
+        risk_weight=selected_risk_weight,
     )
     driver = loaded_driver
     env = CustomEnv(
@@ -138,7 +143,7 @@ def main():
         print(
             f"driver={driver}, risk={risk_weight}, "
             f"seeds {args.seed}-{args.seed + args.episodes - 1}, "
-            f"cars={env.config['initial_vehicle_count']}, horizon={config['horizon']}, "
+            f"cars={env.config['initial_vehicle_count']}, horizon={args.horizon}, "
             f"request cost={env.config['request_cost']} per car"
         )
         for name, requests in (

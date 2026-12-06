@@ -136,7 +136,7 @@ def main():
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--risk-weight", type=float, default=5)
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--output", type=Path, default=Path("runs/request_policy"))
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     checkpoint_path = (
         args.checkpoint
@@ -145,6 +145,10 @@ def main():
             "kinematic": Path("runs/world_model_kinematic/world_model.pt"),
         }[args.driver]
     )
+    output = args.output or {
+        "image": Path("runs/request_policy"),
+        "kinematic": Path("runs/request_policy_kinematic"),
+    }[args.driver]
     if not checkpoint_path.is_file():
         parser.error(f"world model checkpoint not found: {checkpoint_path}")
     if args.extra_crash_penalty < 0:
@@ -185,7 +189,7 @@ def main():
         "horizon": 4,
         "risk_weight": risk_weight,
     }
-    args.output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     try:
         history = collect(
             env,
@@ -193,7 +197,7 @@ def main():
             planner,
             args.timesteps,
             args.seed,
-            args.output,
+            output,
             checkpoint_config,
             args.extra_crash_penalty,
             driver,
@@ -201,8 +205,8 @@ def main():
     finally:
         env.close()
 
-    (args.output / "history.json").write_text(json.dumps(history, indent=2))
-    print(f"saved {args.output / 'dqn.pt'}")
+    (output / "history.json").write_text(json.dumps(history, indent=2))
+    print(f"saved {output / 'dqn.pt'}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """Compare MPC with always faster driving on fresh environment seeds."""
 
+import argparse
 import csv
 from collections import Counter
 from pathlib import Path
@@ -8,15 +9,17 @@ import numpy as np
 import torch
 
 from env.intersection import CustomEnv
-from mpc.planner import Planner
+from mpc.driver import load_planner
+from mpc.intent import intent_message
+from mpc.kinematic import extract_physical_state
 from mpc.train import frame
-from mpc.world_model import WorldModel, crash_prob
+from mpc.world_model import crash_prob
 
 
-def run_episode(env, planner, seed, actions=None, crash_rows=None):
+def run_episode(env, planner, seed, driver, actions=None, crash_rows=None):
     torch.manual_seed(seed)
     env.reset(seed=seed)
-    if not isinstance(planner, str):
+    if not isinstance(planner, str) and driver == "image":
         previous = current = frame(env)
     total = 0.0
     step = 0
@@ -25,12 +28,23 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
         if isinstance(planner, str):
             action = env.action_type.actions_indexes[planner]
         else:
-            observation = np.stack((previous, current))
+            if driver == "image":
+                observation = np.stack((previous, current))
+                intents = None
+                model_input = torch.as_tensor(observation).unsqueeze(0)
+            else:
+                observation = extract_physical_state(env)
+                intents = intent_message([], env.num_prox_cars)
+                model_input = torch.as_tensor(observation).unsqueeze(0)
             if crash_rows is not None:
                 with torch.no_grad():
-                    latent = planner.model.encode(
-                        torch.as_tensor(observation).unsqueeze(0)
-                    )
+                    if driver == "image":
+                        latent = planner.model.encode(model_input)
+                    else:
+                        latent = planner.model.encode(
+                            model_input,
+                            torch.as_tensor(intents).reshape(1, -1),
+                        )
                     risks = {}
                     for name in ("FASTER", "SLOWER"):
                         candidate = torch.tensor(
@@ -40,7 +54,7 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
                         risks[name] = crash_prob(
                             logit, planner.mpc.crash_pos_weight
                         ).item()
-            action = planner.predict(observation)
+            action = planner.predict(observation, intents)
         step += 1
         if actions is not None:
             actions[names[action]] += 1
@@ -61,62 +75,83 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
             crashed = bool(info["crashed"])
             arrived = bool(env.has_arrived(env.vehicle))
             return total, crashed, arrived, bool(truncated and not (crashed or arrived))
-        if not isinstance(planner, str):
+        if not isinstance(planner, str) and driver == "image":
             previous, current = current, frame(env)
 
 
 def main():
-    config = {
-        "checkpoint": Path("runs/world_model_new/world_model.pt"),
-        "seed": 2007,
-        "episodes": 100,
-        "diagnostics": Path("runs/mpc_precrash.csv"),
-    }
-    if config["episodes"] < 1:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--driver", choices=("image", "kinematic"), default="image")
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--seed", type=int, default=2007)
+    parser.add_argument("--episodes", type=int, default=100)
+    parser.add_argument("--diagnostics", type=Path)
+    args = parser.parse_args()
+    checkpoint_path = args.checkpoint or {
+        "image": Path("runs/world_model_new/world_model.pt"),
+        "kinematic": Path("runs/world_model_kinematic/world_model.pt"),
+    }[args.driver]
+    diagnostics = args.diagnostics or {
+        "image": Path("runs/mpc_precrash.csv"),
+        "kinematic": Path("runs/mpc_precrash_kinematic.csv"),
+    }[args.driver]
+    if args.episodes < 1:
         raise ValueError("episodes must be positive")
-    if not config["checkpoint"].is_file():
-        raise FileNotFoundError(config["checkpoint"])
-    checkpoint = torch.load(config["checkpoint"], map_location="cpu", weights_only=True)
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(checkpoint_path)
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     if "env_config" not in checkpoint:
         raise ValueError(
             "checkpoint has no saved environment config; retrain with current mpc.train"
         )
-    start = checkpoint["seed"]
-    end = start + checkpoint["collected_episodes"] - 1
-    if config["seed"] <= end and config["seed"] + config["episodes"] - 1 >= start:
+    start = checkpoint.get("seed")
+    end = (
+        start + checkpoint["collected_episodes"] - 1
+        if start is not None and "collected_episodes" in checkpoint
+        else None
+    )
+    if (
+        start is not None
+        and end is not None
+        and args.seed <= end
+        and args.seed + args.episodes - 1 >= start
+    ):
         raise ValueError(f"evaluation seeds overlap collection seeds {start}-{end}")
 
     torch.set_num_threads(1)
-    model_config = checkpoint["config"]
-    model = WorldModel(
-        model_config["num_actions"],
-        model_config["latent_dim"],
-        model_config.get("intent_dim", 0),
+    planner, _, driver, _ = load_planner(
+        checkpoint_path, driver=args.driver, horizon=4, risk_weight=5.0
     )
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
     env = CustomEnv(
         config={**checkpoint["env_config"], "offscreen_rendering": True},
         render_mode="rgb_array",
     )
     env._automatic_rendering = lambda: None  # Only decision frames are needed.
     try:
-        if env.action_space["drive"].n != model.num_actions:
+        if env.action_space["drive"].n != planner.model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
         print(
-            f"seeds {config['seed']}-{config['seed'] + config['episodes'] - 1}, "
-            f"cars={env.config['initial_vehicle_count']}, destination={env.config['destination']}"
+            f"driver={driver}, seeds {args.seed}-{args.seed + args.episodes - 1}, "
+            f"cars={env.config['initial_vehicle_count']}, destination={env.config.get('destination')}"
         )
         precrashes = []
+        def make_planner(horizon, risk_weight):
+            return load_planner(
+                checkpoint_path,
+                driver=driver,
+                horizon=horizon,
+                risk_weight=risk_weight,
+            )[0]
+
         planners = [
             ("always faster", "FASTER"),
             ("always slower", "SLOWER"),
-            ("MPC horizon 1", Planner(model, horizon=1)),
-            ("MPC horizon 3", Planner(model, horizon=3)),
+            ("MPC horizon 1", make_planner(1, 5.0)),
+            ("MPC horizon 3", make_planner(3, 5.0)),
         ] + [
             (
                 f"MPC horizon 4 risk {weight}",
-                Planner(model, horizon=4, risk_weight=7.5),
+                make_planner(4, weight),
             )
             for weight in (0, 1, 2.5, 5, 5.5, 10)
         ]
@@ -124,26 +159,36 @@ def main():
             actions = Counter() if not isinstance(planner, str) else None
             crash_rows = [] if actions is not None else None
             results = [
-                run_episode(env, planner, seed, actions, crash_rows)
-                for seed in range(config["seed"], config["seed"] + config["episodes"])
+                run_episode(env, planner, seed, driver, actions, crash_rows)
+                for seed in range(args.seed, args.seed + args.episodes)
             ]
             print(
                 f"{name}: mean reward={np.mean([row[0] for row in results]):.2f}, "
-                f"crashes={sum(row[1] for row in results)}/{config['episodes']}, "
-                f"arrivals={sum(row[2] for row in results)}/{config['episodes']}, "
-                f"timeouts={sum(row[3] for row in results)}/{config['episodes']}",
+                f"crashes={sum(row[1] for row in results)}/{args.episodes}, "
+                f"arrivals={sum(row[2] for row in results)}/{args.episodes}, "
+                f"timeouts={sum(row[3] for row in results)}/{args.episodes}",
                 flush=True,
             )
             if actions is not None:
                 precrashes.extend(crash_rows)
+                faster_risk = (
+                    np.mean([row["p_crash_faster"] for row in crash_rows])
+                    if crash_rows
+                    else float("nan")
+                )
+                slower_risk = (
+                    np.mean([row["p_crash_slower"] for row in crash_rows])
+                    if crash_rows
+                    else float("nan")
+                )
                 print(
                     f"  actions={dict(actions)}, before crashes mean P(crash) "
-                    f"FASTER={np.mean([row['p_crash_faster'] for row in crash_rows]):.3f}, "
-                    f"SLOWER={np.mean([row['p_crash_slower'] for row in crash_rows]):.3f}",
+                    f"FASTER={faster_risk:.3f}, "
+                    f"SLOWER={slower_risk:.3f}",
                     flush=True,
                 )
-        config["diagnostics"].parent.mkdir(parents=True, exist_ok=True)
-        with config["diagnostics"].open("w", newline="") as output:
+        diagnostics.parent.mkdir(parents=True, exist_ok=True)
+        with diagnostics.open("w", newline="") as output:
             writer = csv.DictWriter(
                 output,
                 fieldnames=(
@@ -157,7 +202,7 @@ def main():
             )
             writer.writeheader()
             writer.writerows(precrashes)
-        print(f"saved {config['diagnostics']}")
+        print(f"saved {diagnostics}")
     finally:
         env.close()
 

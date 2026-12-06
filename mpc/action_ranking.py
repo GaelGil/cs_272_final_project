@@ -95,14 +95,20 @@ def predicted_rollout(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", type=Path, default=Path("runs/world_model/world_model.pt"))
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=Path("runs/world_model_intent_rich/world_model.pt"),
+    )
     parser.add_argument("--output", type=Path, default=Path("runs/action_ranking.csv"))
     parser.add_argument("--seed", type=int, default=2007)
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--states", type=int, default=100)
     parser.add_argument("--horizon", type=int, default=4)
-    parser.add_argument("--risk-weight", type=float, default=5.0)
-    parser.add_argument("--behavior", choices=("FASTER", "IDLE", "SLOWER"), default="FASTER")
+    parser.add_argument("--risk-weight", type=float, default=6.5)
+    parser.add_argument(
+        "--behavior", choices=("FASTER", "IDLE", "SLOWER"), default="FASTER"
+    )
     args = parser.parse_args()
     if not args.checkpoint.is_file():
         parser.error(f"checkpoint not found: {args.checkpoint}")
