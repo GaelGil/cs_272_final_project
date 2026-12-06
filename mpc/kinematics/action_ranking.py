@@ -12,7 +12,7 @@ from env.intersection import CustomEnv
 from mpc.driver import load_planner
 from mpc.intent import intent_message
 from mpc.kinematics.state import extract_physical_state
-from mpc.world_model import crash_prob
+from mpc.planner import crash_prob
 
 
 CONFIG = {

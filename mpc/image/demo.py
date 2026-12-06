@@ -8,14 +8,10 @@ import torch
 from env.intersection import CustomEnv
 from env_config import train_config
 from mpc.driver import load_planner
-from mpc.intent import intent_message
-from mpc.kinematics.state import extract_physical_state
-from mpc.train import frame
+from mpc.image.observations import frame
 from request_policy.DQN import DQN
 
-
 CONFIG = {
-    "driver": "image",
     "checkpoint": Path("runs/world_model_new/world_model.pt"),
     "request_checkpoint": Path("runs/request_policy/dqn.pt"),
     "episodes": 10,
@@ -40,9 +36,9 @@ def main():
     # small rng for the random request baseline
     rng = np.random.default_rng(config["seed"])
     checkpoint = torch.load(config["checkpoint"], map_location="cpu", weights_only=True)
-    planner, _, driver, risk_weight = load_planner(
+    planner, _, _, _ = load_planner(
         config["checkpoint"],
-        driver=config["driver"],
+        driver="image",
         horizon=config["horizon"],
         num_sequences=config["num_sequences"],
     )
@@ -70,10 +66,10 @@ def main():
             request_driver = request_checkpoint["config"].get("driver", "image")
             if request_driver == "mpc":
                 request_driver = "image"
-            if request_driver != driver:
+            if request_driver != "image":
                 raise ValueError(
                     f"request checkpoint is for driver={request_driver!r}, "
-                    f"but planner is {driver!r}"
+                    "but the image demo requires driver='image'"
                 )
             if request_checkpoint["config"].get("frames") != 2:
                 raise ValueError("request checkpoint must use two-frame observations")
@@ -97,13 +93,9 @@ def main():
                         if config["requests"] == "random"
                         else int(config["requests"] == "closest" and count > 0)
                     )
-                replies = env.request_intent(target)
-                message = intent_message(replies, env.num_prox_cars)
-                if driver == "image":
-                    planner_state = np.stack((previous, frame(env)))
-                else:
-                    planner_state = extract_physical_state(env)
-                action = planner.predict(planner_state, message)
+                env.request_intent(target)
+                planner_state = np.stack((previous, frame(env)))
+                action = planner.predict(planner_state)
                 _, reward, terminated, truncated, info = env.step(action)
                 following = frame(env)
                 previous, current = current, following

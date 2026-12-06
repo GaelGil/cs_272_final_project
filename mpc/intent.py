@@ -2,7 +2,6 @@
 
 import numpy as np
 
-
 # one row per intent, with the first column reserved for the queried flag
 INTENTS = {"left": 1, "right": 2, "proceed": 3, "yield": 4}
 

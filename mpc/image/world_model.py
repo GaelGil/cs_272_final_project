@@ -1,16 +1,8 @@
 """image world model used by the mpc planner."""
 
-import math
-
 import torch
 from torch import nn
 from torch.nn import functional as F
-
-
-def crash_prob(logits, pos_weight=20.0):
-    """turn crash logits into probabilities with a positive weight."""
-    return (logits - math.log(pos_weight)).sigmoid()
-
 
 class WorldModel(nn.Module):
     """encode frames, predict the next latent, and decode the next image."""

@@ -8,9 +8,9 @@ import torch
 
 from env.intersection import CustomEnv
 from mpc.intent import intent_message
-from mpc.train import frame
-from mpc.world_model import WorldModel, crash_prob
-
+from mpc.image.observations import frame
+from mpc.image.world_model import WorldModel
+from mpc.planner import crash_prob
 
 CONFIG = {
     "checkpoint": Path("runs/world_model_new/world_model.pt"),

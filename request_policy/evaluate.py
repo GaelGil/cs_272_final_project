@@ -10,7 +10,7 @@ from env.intersection import CustomEnv
 from mpc.driver import load_planner
 from mpc.intent import intent_message
 from mpc.kinematics.state import extract_physical_state
-from mpc.train import frame
+from mpc.image.observations import frame
 from request_policy.DQN import DQN
 
 
@@ -92,7 +92,7 @@ def main():
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     if "env_config" not in checkpoint:
         raise ValueError(
-            "checkpoint has no saved environment config; retrain with current mpc.train"
+            "checkpoint has no saved environment config; retrain with mpc.image.train"
         )
     start = checkpoint.get("seed")
     end = (

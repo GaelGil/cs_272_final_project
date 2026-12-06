@@ -11,14 +11,9 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from env.intersection import CustomEnv
 from env_config import train_config
-from mpc.world_model import WorldModel, crash_prob
-
-
-def frame(env):
-    """return the current env frame resized to 84 by 84."""
-    return np.array(
-        Image.fromarray(env.render()).resize((84, 84), Image.Resampling.BILINEAR)
-    )
+from mpc.image.observations import frame
+from mpc.image.world_model import WorldModel
+from mpc.planner import crash_prob
 
 
 def collect(env, episodes, seed):
@@ -169,8 +164,10 @@ def rollout_error(model, dataset, starts, horizon=3, crash_pos_weight=20.0):
             ).item() * len(indices)
             crash_count += crash.sum().item()
             detected_crashes += (
-                (crash_prob(crash_logits, crash_pos_weight) >= 0.5) & crash
-            ).sum().item()
+                ((crash_prob(crash_logits, crash_pos_weight) >= 0.5) & crash)
+                .sum()
+                .item()
+            )
     count = len(starts) * horizon
     return (
         image_error / count,
@@ -213,9 +210,7 @@ def main():
     parser.add_argument(
         "--data", type=Path, default=Path("runs/data/world_model_new.pt")
     )
-    parser.add_argument(
-        "--output", type=Path, default=Path("runs/world_model_new")
-    )
+    parser.add_argument("--output", type=Path, default=Path("runs/world_model_new"))
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")

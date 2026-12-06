@@ -6,8 +6,8 @@ import torch
 
 from mpc.kinematics.model import KinematicWorldModel
 from mpc.kinematics.planner import KinematicPlanner
-from mpc.planner import Planner
-from mpc.world_model import WorldModel
+from mpc.image.planner import Planner
+from mpc.image.world_model import WorldModel
 
 
 def load_planner(
