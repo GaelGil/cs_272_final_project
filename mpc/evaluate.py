@@ -1,11 +1,10 @@
-"""evaluate a saved MPC CEM actor."""
-
 from __future__ import annotations
 
 import argparse
 
 import numpy as np
 import torch
+
 from .agent import AgentConfig, build_runtime, load_checkpoint
 
 
@@ -18,9 +17,11 @@ def parse_args():
     p.add_argument(
         "--intent-mode",
         choices=("none", "random", "all"),
-        help="Intent information: none, training-like random, or all visible cars",
+        help="Intent information: none, training like random, or all visible cars",
     )
-    p.add_argument("--intent", action="store_true", help="Deprecated alias for --intent-mode none")
+    p.add_argument(
+        "--intent", action="store_true", help="Deprecated alias for --intent-mode none"
+    )
     p.add_argument("--query-cost", type=float, default=0.05)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
@@ -69,7 +70,9 @@ def main():
             steps += 1
             info = infos[0] if infos else {}
             request_count = int(info.get("intent_requests", 0))
-            total += float(reward.item()) - args.query_cost * (request_count - last_requests)
+            total += float(reward.item()) - args.query_cost * (
+                request_count - last_requests
+            )
             last_requests = request_count
             success = success or bool(info.get("is_success", False))
             crashed = crashed or bool(info.get("crashed", False))

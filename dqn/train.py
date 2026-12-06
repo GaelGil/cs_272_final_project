@@ -1,5 +1,3 @@
-"""Train a pytorchrl DDQN to request traffic intents for a frozen MPC."""
-
 from __future__ import annotations
 
 import argparse
@@ -9,6 +7,7 @@ import numpy as np
 import torch
 
 from mpc.agent import save_checkpoint
+
 from .agent import build_query_dqn, greedy_query_action
 from .query_env import IntentQueryEnv
 
@@ -34,7 +33,9 @@ def as_tensor(observation, device):
 def main():
     args = parse_args()
     if not args.traffic:
-        print("warning: training without traffic leaves no intent information to request")
+        print(
+            "warning: training without traffic leaves no intent information to request"
+        )
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
@@ -65,7 +66,9 @@ def main():
             action = greedy_query_action(actor, obs_t, done_t)
 
         next_obs, reward, done, info = env.step(action)
-        next_done_t = torch.full((1, 1), float(done), dtype=torch.float32, device=device)
+        next_done_t = torch.full(
+            (1, 1), float(done), dtype=torch.float32, device=device
+        )
         sample = {
             "Observation": obs_t,
             "RecurrentHiddenStates": {},

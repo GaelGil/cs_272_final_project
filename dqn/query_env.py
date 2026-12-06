@@ -1,13 +1,11 @@
-"""Discrete intent-query environment driven by a frozen continuous MPC."""
-
 from __future__ import annotations
 
 import gym as old_gym
 import numpy as np
 import torch
 
+from env import VISIBLE_TRAFFIC_SLOTS, IntentHighwayMPCEnv
 from mpc.agent import AgentConfig, build_actor, build_algorithm, load_checkpoint
-from env import IntentHighwayMPCEnv, VISIBLE_TRAFFIC_SLOTS
 
 
 class IntentQueryEnv:
@@ -56,7 +54,9 @@ class IntentQueryEnv:
         slot = int(np.asarray(request).reshape(-1)[0])
         revealed = self.drive_env.reveal_intent(slot)
         mpc_obs = torch.as_tensor(
-            self.drive_env.current_observation(), dtype=torch.float32, device=self.device
+            self.drive_env.current_observation(),
+            dtype=torch.float32,
+            device=self.device,
         ).unsqueeze(0)
         with torch.no_grad():
             _, action, self.rhs, _ = self.mpc_algorithm.acting_step(

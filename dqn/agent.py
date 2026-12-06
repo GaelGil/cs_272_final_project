@@ -1,5 +1,3 @@
-"""pytorchrl DDQN wiring for intent-query actions."""
-
 from __future__ import annotations
 
 import torch
@@ -9,31 +7,37 @@ from pytorchrl.agent.storages import ReplayBuffer
 
 
 class ProjectDDQN(DDQN):
-    """Compatibility shim for pytorchrl 3.2.15's incomplete DDQN ABC wiring."""
+    @property
+    def gamma(self):
+        return self._gamma
 
     @property
-    def gamma(self): return self._gamma
+    def start_steps(self):
+        return self._start_steps
 
     @property
-    def start_steps(self): return self._start_steps
+    def num_epochs(self):
+        return self._num_epochs
 
     @property
-    def num_epochs(self): return self._num_epochs
+    def update_every(self):
+        return self._update_every
 
     @property
-    def update_every(self): return self._update_every
+    def num_mini_batch(self):
+        return self._num_mini_batch
 
     @property
-    def num_mini_batch(self): return self._num_mini_batch
+    def mini_batch_size(self):
+        return self._mini_batch_size
 
     @property
-    def mini_batch_size(self): return self._mini_batch_size
+    def test_every(self):
+        return self._test_every
 
     @property
-    def test_every(self): return self._test_every
-
-    @property
-    def num_test_episodes(self): return self._num_test_episodes
+    def num_test_episodes(self):
+        return self._num_test_episodes
 
     def update_algorithm_parameter(self, parameter_name, new_parameter_value, *args):
         return self.update_algo_parameter(parameter_name, new_parameter_value)
@@ -48,8 +52,13 @@ def build_query_dqn(observation_space, action_space, device, lr: float = 1e-4):
     )
     actor = actor_factory(device)
     algorithm_factory, _ = ProjectDDQN.create_factory(
-        lr=lr, start_steps=1_000, update_every=4, num_updates=1,
-        mini_batch_size=64, initial_epsilon=1.0, epsilon_decay=0.9995,
+        lr=lr,
+        start_steps=1_000,
+        update_every=4,
+        num_updates=1,
+        mini_batch_size=64,
+        initial_epsilon=1.0,
+        epsilon_decay=0.9995,
         target_update_interval=1,
     )
     algorithm = algorithm_factory(device, actor, None)

@@ -1,5 +1,3 @@
-"""pytorchrl wiring for the intersection-v2 CEM MPC agent."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -40,7 +38,7 @@ def make_vec_env(
     log_dir: str | None = None,
     intent_mode: str = "none",
 ):
-    """Create a one-environment pytorchrl VecEnv and its old-gym spaces."""
+    """create a one environment pytorchrl VecEnv and its old gym spaces."""
     env_cls = IntentHighwayMPCEnv if intent_mode != "none" else HighwayMPCEnv
     env_kwargs = {"seed": seed, "traffic": traffic}
     if intent_mode != "none":

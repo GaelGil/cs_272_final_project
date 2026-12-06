@@ -1,10 +1,3 @@
-"""HighwayEnv adapters for MPC driving and intent-query experiments.
-
-highwayEnv is Gymnasium based.  pytorchrl 3.2.x still imports `gym` and expects
-the old four-tuple step API, so this wrapper does the small compatibility layer
-and flattens the Kinematics observation.
-"""
-
 from __future__ import annotations
 
 import gym as old_gym
@@ -16,7 +9,9 @@ OBS_ROWS = 10
 FEATURES = ["presence", "x", "y", "vx", "vy", "cos_h", "sin_h"]
 INTENT_FEATURES = ["intent_known", "intent_left", "intent_straight", "intent_right"]
 OBS_WIDTH = len(FEATURES) + len(INTENT_FEATURES)
-VISIBLE_TRAFFIC_SLOTS = 7  # intersection observation has one ego row plus 7 traffic rows
+VISIBLE_TRAFFIC_SLOTS = (
+    7  # intersection observation has one ego row plus 7 traffic rows
+)
 
 
 def _flatten_observation(obs: np.ndarray, rows: int = OBS_ROWS) -> np.ndarray:

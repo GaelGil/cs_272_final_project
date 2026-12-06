@@ -1,5 +1,3 @@
-"""train pytorchrl's MPC-CEM on continuous intersection-v2."""
-
 from __future__ import annotations
 
 import argparse
@@ -8,6 +6,7 @@ import time
 
 import numpy as np
 import torch
+
 from .agent import AgentConfig, build_buffer, build_runtime, save_checkpoint
 
 
@@ -74,7 +73,13 @@ def main():
         buffer_size=args.buffer_size,
         dynamics_lr=args.dynamics_lr,
         action_noise=args.action_noise,
-        intent_mode=("all" if args.intent_all else "random" if args.intent_random_query else "none"),
+        intent_mode=(
+            "all"
+            if args.intent_all
+            else "random"
+            if args.intent_random_query
+            else "none"
+        ),
     )
 
     envs, actor, algorithm, algorithm_name = build_runtime(

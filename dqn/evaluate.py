@@ -1,5 +1,3 @@
-"""Evaluate a learned intent-query DDQN paired with a frozen MPC."""
-
 from __future__ import annotations
 
 import argparse
@@ -8,6 +6,7 @@ import numpy as np
 import torch
 
 from mpc.agent import load_checkpoint
+
 from .agent import build_query_dqn, greedy_query_action
 from .query_env import IntentQueryEnv
 
@@ -45,7 +44,9 @@ def main():
         total = 0.0
         steps = 0
         while True:
-            obs_t = torch.as_tensor(obs, dtype=torch.float32, device=device).unsqueeze(0)
+            obs_t = torch.as_tensor(obs, dtype=torch.float32, device=device).unsqueeze(
+                0
+            )
             done_t = torch.zeros((1, 1), dtype=torch.float32, device=device)
             action = greedy_query_action(actor, obs_t, done_t)
             obs, reward, done, info = env.step(action)
