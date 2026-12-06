@@ -13,5 +13,6 @@ train_config = {
     "intent_arrow_length": 12.0,
     "intent_destination_tilt": 0.2,
     "max_requestable_vehicles": 10,
+    "intent_lookahead_seconds": 2.0,
     "duration": 20,
 }
