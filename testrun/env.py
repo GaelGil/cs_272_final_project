@@ -125,6 +125,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         super().__init__(seed=seed, traffic=traffic, render_mode=render_mode)
         self.intent_mode = intent_mode
         self.known_intents: dict[int, tuple[object, np.ndarray]] = {}
+        self.intent_requests = 0
         self._query_rng = np.random.default_rng(seed)
         self.observation_space = old_gym.spaces.Box(
             low=-np.inf,
@@ -194,6 +195,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         if self._intent_is_known(objects[index]):
             return False
         self.known_intents[vehicle_id] = (objects[index], intent)
+        self.intent_requests += 1
         return True
 
     def _random_reveal(self) -> None:
@@ -227,6 +229,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
 
     def reset(self, **kwargs):
         self.known_intents.clear()
+        self.intent_requests = 0
         raw_obs = self._reset_raw(**kwargs)
         if self.intent_mode == "random":
             self._random_reveal()
@@ -241,4 +244,5 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
                 self._random_reveal()
             elif self.intent_mode == "all":
                 self._reveal_all()
+        info["intent_requests"] = self.intent_requests
         return self._intent_observation(raw_obs), reward, done, info

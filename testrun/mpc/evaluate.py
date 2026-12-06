@@ -21,6 +21,7 @@ def parse_args():
         help="Intent information: none, training-like random, or all visible cars",
     )
     p.add_argument("--intent", action="store_true", help="Deprecated alias for --intent-mode none")
+    p.add_argument("--query-cost", type=float, default=0.05)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
 
@@ -47,6 +48,7 @@ def main():
     crashes = 0
     returns = []
     lengths = []
+    requests = []
 
     for episode in range(args.episodes):
         obs = envs.reset()
@@ -56,6 +58,7 @@ def main():
         steps = 0
         success = False
         crashed = False
+        last_requests = 0
 
         while True:
             with torch.no_grad():
@@ -63,9 +66,11 @@ def main():
                     obs, rhs, done, deterministic=True
                 )
             obs, reward, done, infos = envs.step(action.detach().cpu().numpy())
-            total += float(reward.item())
             steps += 1
             info = infos[0] if infos else {}
+            request_count = int(info.get("intent_requests", 0))
+            total += float(reward.item()) - args.query_cost * (request_count - last_requests)
+            last_requests = request_count
             success = success or bool(info.get("is_success", False))
             crashed = crashed or bool(info.get("crashed", False))
             if bool(done.item()):
@@ -75,16 +80,18 @@ def main():
         crashes += int(crashed)
         returns.append(total)
         lengths.append(steps)
+        requests.append(last_requests)
         print(
             f"episode={episode + 1:3d} success={success} crashed={crashed} "
-            f"return={total:8.2f} steps={steps}"
+            f"return={total:8.2f} steps={steps} requests={last_requests}"
         )
 
     print(
         f"success_rate={successes / args.episodes:.2f} "
         f"crash_rate={crashes / args.episodes:.2f} "
         f"mean_return={np.mean(returns):.2f} "
-        f"mean_steps={np.mean(lengths):.1f}"
+        f"mean_steps={np.mean(lengths):.1f} "
+        f"mean_requests={np.mean(requests):.2f}"
     )
 
 
