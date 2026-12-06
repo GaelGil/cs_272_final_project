@@ -25,8 +25,9 @@ Evaluate it:
 python -m mpc.evaluate --checkpoint runs/intent_mpc_label_all_dgx.pt \
   --traffic --intent-mode random --episodes 300 --query-cost 0.05
 ```
+to change driving with different intent policies just use `--intent-mode (random, all, none)`
 
-Train and evaluate the query DDQN:
+Train and evaluate the intent query DDQN:
 
 ```bash
 python -m dqn.train_query_dqn --traffic --device cuda \
@@ -35,3 +36,6 @@ python -m dqn.evaluate_query --traffic --device cuda \
   --mpc-checkpoint runs/intent_mpc_label_all_dgx.pt \
   --checkpoint runs/intent_query_ddqn.pt --episodes 300
 ```
+
+
+Evaluate random
