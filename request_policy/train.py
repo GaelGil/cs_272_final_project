@@ -9,9 +9,9 @@ from PIL import Image
 
 from env.intersection import CustomEnv
 from env_config import train_config
+from mpc.driver import load_planner
 from mpc.intent import intent_message
-from mpc.planner import Planner
-from mpc.world_model import WorldModel
+from mpc.kinematic import extract_physical_state
 from request_policy.DQN import DQN
 
 
@@ -30,6 +30,7 @@ def collect(
     output,
     checkpoint_config,
     extra_crash_penalty,
+    driver,
 ):
     history = []
     step = 0
@@ -46,7 +47,11 @@ def collect(
             target, _ = dqn.predict(request_observation)
             replies = env.request_intent(target)
             message = intent_message(replies, env.num_prox_cars)
-            action = planner.predict(np.stack((previous, frame(env))), message)
+            if driver == "image":
+                planner_state = np.stack((previous, frame(env)))
+            else:
+                planner_state = extract_physical_state(env)
+            action = planner.predict(planner_state, message)
             _, reward, terminated, truncated, info = env.step(action)
             following = frame(env)
             training_reward = reward - extra_crash_penalty * float(info["crashed"])
@@ -127,14 +132,21 @@ def main():
     parser.add_argument("--timesteps", type=int, default=10000)
     parser.add_argument("--request-cost", type=float, default=0.05)
     parser.add_argument("--extra-crash-penalty", type=float, default=0.0)
-    parser.add_argument(
-        "--checkpoint", type=Path, default=Path("runs/world_model_new/world_model.pt")
-    )
+    parser.add_argument("--driver", choices=("image", "kinematic"), default="image")
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--risk-weight", type=float, default=5)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--output", type=Path, default=Path("runs/request_policy"))
     args = parser.parse_args()
-    if not args.checkpoint.is_file():
-        parser.error(f"world model checkpoint not found: {args.checkpoint}")
+    checkpoint_path = (
+        args.checkpoint
+        or {
+            "image": Path("runs/world_model_new/world_model.pt"),
+            "kinematic": Path("runs/world_model_kinematic/world_model.pt"),
+        }[args.driver]
+    )
+    if not checkpoint_path.is_file():
+        parser.error(f"world model checkpoint not found: {checkpoint_path}")
     if args.extra_crash_penalty < 0:
         parser.error("--extra-crash-penalty must be non-negative")
     torch.manual_seed(args.seed)
@@ -146,18 +158,14 @@ def main():
         render_mode="rgb_array",
     )
     request_action_space = spaces.Discrete(env.config["max_requestable_vehicles"] + 1)
-    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    config = checkpoint["config"]
-    if env.action_space["drive"].n != config["num_actions"]:
-        raise ValueError("checkpoint driving actions do not match the environment")
-    model = WorldModel(
-        config["num_actions"],
-        config["latent_dim"],
-        config.get("intent_dim", 0),
+    planner, checkpoint, driver, risk_weight = load_planner(
+        checkpoint_path,
+        driver=args.driver,
+        horizon=4,
+        risk_weight=args.risk_weight,
     )
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
-    planner = Planner(model, risk_weight=6.5)
+    if env.action_space["drive"].n != planner.model.num_actions:
+        raise ValueError("checkpoint driving actions do not match the environment")
     dqn = DQN(
         request_action_space,
         learning_starts=500,
@@ -172,7 +180,10 @@ def main():
         "frames": 2,
         "request_cost": args.request_cost,
         "extra_crash_penalty": args.extra_crash_penalty,
-        "driver": "mpc",
+        "driver": driver,
+        "planner_checkpoint": str(checkpoint_path),
+        "horizon": 4,
+        "risk_weight": risk_weight,
     }
     args.output.mkdir(parents=True, exist_ok=True)
     try:
@@ -185,6 +196,7 @@ def main():
             args.output,
             checkpoint_config,
             args.extra_crash_penalty,
+            driver,
         )
     finally:
         env.close()

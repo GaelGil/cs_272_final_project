@@ -1,17 +1,18 @@
+import argparse
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from env.intersection import CustomEnv
+from mpc.driver import load_planner
 from mpc.intent import intent_message
-from mpc.planner import Planner
+from mpc.kinematic import extract_physical_state
 from mpc.train import frame
-from mpc.world_model import WorldModel
 from request_policy.DQN import DQN
 
 
-def run_episode(env, planner, requests, seed):
+def run_episode(env, planner, driver, requests, seed):
     torch.manual_seed(seed)
     env.reset(seed=seed)
     previous = current = frame(env)
@@ -31,7 +32,11 @@ def run_episode(env, planner, requests, seed):
         )
         replies = env.request_intent(target)
         message = intent_message(replies, env.num_prox_cars)
-        action = planner.predict(np.stack((previous, frame(env))), message)
+        if driver == "image":
+            planner_state = np.stack((previous, frame(env)))
+        else:
+            planner_state = extract_physical_state(env)
+        action = planner.predict(planner_state, message)
         _, reward, terminated, truncated, info = env.step(action)
         total += reward
         asked += info["cars_asked"]
@@ -49,60 +54,90 @@ def run_episode(env, planner, requests, seed):
 
 
 def main():
-    config = {
-        "checkpoint": Path("runs/world_model/world_model.pt"),
-        "request_checkpoint": Path("runs/request_policy/dqn.pt"),
-        "seed": 2007,
-        "episodes": 100,
-        "horizon": 4,
-    }
-    if config["episodes"] < 1:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--driver", choices=("image", "kinematic"))
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--request-checkpoint", type=Path, default=Path("runs/request_policy/dqn.pt"))
+    parser.add_argument("--seed", type=int, default=2007)
+    parser.add_argument("--episodes", type=int, default=100)
+    parser.add_argument("--horizon", type=int, default=4)
+    parser.add_argument("--risk-weight", type=float)
+    args = parser.parse_args()
+    if args.episodes < 1 or args.horizon < 1:
         raise ValueError("episodes must be positive")
-    if not config["checkpoint"].is_file():
-        raise FileNotFoundError(config["checkpoint"])
-    if not config["request_checkpoint"].is_file():
-        raise FileNotFoundError(config["request_checkpoint"])
-    checkpoint = torch.load(config["checkpoint"], map_location="cpu", weights_only=True)
+    if not args.request_checkpoint.is_file():
+        raise FileNotFoundError(args.request_checkpoint)
+    request_checkpoint = torch.load(
+        args.request_checkpoint, map_location="cpu", weights_only=True
+    )
+    request_config = request_checkpoint["config"]
+    driver = args.driver or request_config.get("driver", "image")
+    if driver == "mpc":
+        driver = "image"
+    checkpoint_path = args.checkpoint or Path(
+        request_config.get(
+            "planner_checkpoint",
+            "runs/world_model_kinematic/world_model.pt"
+            if driver == "kinematic"
+            else "runs/world_model/world_model.pt",
+        )
+    )
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(checkpoint_path)
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     if "env_config" not in checkpoint:
         raise ValueError(
             "checkpoint has no saved environment config; retrain with current mpc.train"
         )
-    start = checkpoint["seed"]
-    end = start + checkpoint["collected_episodes"] - 1
-    if config["seed"] <= end and config["seed"] + config["episodes"] - 1 >= start:
+    start = checkpoint.get("seed")
+    end = (
+        start + checkpoint["collected_episodes"] - 1
+        if start is not None and "collected_episodes" in checkpoint
+        else None
+    )
+    if (
+        start is not None
+        and end is not None
+        and args.seed <= end
+        and args.seed + args.episodes - 1 >= start
+    ):
         raise ValueError(f"evaluation seeds overlap collection seeds {start}-{end}")
-    request_checkpoint = torch.load(
-        config["request_checkpoint"], map_location="cpu", weights_only=True
-    )
     torch.set_num_threads(1)
-    model_config = checkpoint["config"]
-    model = WorldModel(
-        model_config["num_actions"],
-        model_config["latent_dim"],
-        model_config.get("intent_dim", 0),
+    planner, _, loaded_driver, risk_weight = load_planner(
+        checkpoint_path,
+        driver=driver,
+        horizon=args.horizon,
+        risk_weight=args.risk_weight,
     )
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    driver = loaded_driver
     env = CustomEnv(
         config={
             **checkpoint["env_config"],
-            "request_cost": request_checkpoint["config"]["request_cost"],
+            "request_cost": request_config["request_cost"],
             "offscreen_rendering": True,
         },
         render_mode="rgb_array",
     )
     env._automatic_rendering = lambda: None  # Only decision frames are needed.
     try:
-        if env.action_space["drive"].n != model.num_actions:
+        if env.action_space["drive"].n != planner.model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
-        dqn = DQN(env.action_space["request"], seed=config["seed"])
-        if request_checkpoint["config"].get("frames") != 2:
+        if request_config.get("frames") != 2:
             raise ValueError("request checkpoint must be retrained with two-frame observations")
+        checkpoint_driver = request_config.get("driver", "image")
+        if checkpoint_driver == "mpc":
+            checkpoint_driver = "image"
+        if checkpoint_driver != driver:
+            raise ValueError(
+                f"request checkpoint is for driver={checkpoint_driver!r}, "
+                f"but planner is {driver!r}"
+            )
+        dqn = DQN(env.action_space["request"], seed=args.seed)
         dqn.q_net.load_state_dict(request_checkpoint["model"])
         dqn.q_net.eval()
-        planner = Planner(model, horizon=config["horizon"])
         print(
-            f"seeds {config['seed']}-{config['seed'] + config['episodes'] - 1}, "
+            f"driver={driver}, risk={risk_weight}, "
+            f"seeds {args.seed}-{args.seed + args.episodes - 1}, "
             f"cars={env.config['initial_vehicle_count']}, horizon={config['horizon']}, "
             f"request cost={env.config['request_cost']} per car"
         )
@@ -113,14 +148,14 @@ def main():
             ("DQN", dqn),
         ):
             results = [
-                run_episode(env, planner, requests, seed)
-                for seed in range(config["seed"], config["seed"] + config["episodes"])
+                run_episode(env, planner, driver, requests, seed)
+                for seed in range(args.seed, args.seed + args.episodes)
             ]
             print(
                 f"{name}: mean reward={np.mean([row[0] for row in results]):.2f}, "
-                f"crashes={sum(row[1] for row in results)}/{config['episodes']}, "
-                f"arrivals={sum(row[2] for row in results)}/{config['episodes']}, "
-                f"timeouts={sum(row[3] for row in results)}/{config['episodes']}, "
+                f"crashes={sum(row[1] for row in results)}/{args.episodes}, "
+                f"arrivals={sum(row[2] for row in results)}/{args.episodes}, "
+                f"timeouts={sum(row[3] for row in results)}/{args.episodes}, "
                 f"cars asked per episode={np.mean([row[4] for row in results]):.1f}",
                 flush=True,
             )
