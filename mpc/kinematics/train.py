@@ -1,4 +1,4 @@
-"""Train a structured kinematic world model for MPC."""
+"""train a structured kinematic world model for mpc."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from torch.utils.data import DataLoader
 from env.intersection import CustomEnv
 from env_config import train_config
 from mpc.intent import intent_message
-from mpc.kinematic import (
+from mpc.kinematics.state import (
     CAR_FEATURES,
     DESTINATION_SCALE,
     EGO_FEATURES,
@@ -24,7 +24,7 @@ from mpc.kinematic import (
     extract_physical_state,
     physical_feature_size,
 )
-from mpc.kinematic_model import KinematicWorldModel
+from mpc.kinematics.model import KinematicWorldModel
 
 
 def collect(
@@ -34,6 +34,7 @@ def collect(
     collectors,
     add_request_cost_back,
 ):
+    """collect structured transitions with the given driving policies."""
     rng = np.random.default_rng(seed)
     rows = []
     for episode in range(episodes):
@@ -84,6 +85,7 @@ def collect(
 
 
 def sequence_starts(episode_ids, horizon):
+    """return window starts that stay inside one episode."""
     starts = []
     for start in range(len(episode_ids) - horizon + 1):
         if torch.all(episode_ids[start : start + horizon] == episode_ids[start]):
@@ -92,6 +94,7 @@ def sequence_starts(episode_ids, horizon):
 
 
 def compute_loss(model, tensors, starts, horizon, crash_pos_weight):
+    """compute the multi step state, reward, done, and crash loss."""
     states, intents, actions, rewards, next_states, terminated, truncated, crashed, _ = (
         tensors
     )
@@ -134,6 +137,7 @@ def compute_loss(model, tensors, starts, horizon, crash_pos_weight):
 
 
 def main():
+    """collect data, train the kinematic model, and save the best epoch."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--epochs", type=int, default=20)
@@ -171,6 +175,7 @@ def main():
     torch.set_num_threads(3)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     env_config = train_config | {"request_cost": args.request_cost}
+    # build the env used to collect the kinematic data
     env = CustomEnv(config=env_config, render_mode="rgb_array")
     env._automatic_rendering = lambda: None
     num_actions = env.action_space["drive"].n

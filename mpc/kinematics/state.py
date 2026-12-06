@@ -1,4 +1,4 @@
-"""Structured, no-leak kinematic observations for the intersection."""
+"""structured, no leak kinematic observations for the intersection."""
 
 from __future__ import annotations
 
@@ -15,25 +15,29 @@ DESTINATION_SCALE = 100.0
 
 
 def _basis(heading: float) -> tuple[np.ndarray, np.ndarray]:
+    """return the forward and left unit vectors for a heading."""
     forward = np.array([np.cos(heading), np.sin(heading)], dtype=np.float32)
     left = np.array([-forward[1], forward[0]], dtype=np.float32)
     return forward, left
 
 
 def _coordinates(vector: np.ndarray, forward: np.ndarray, left: np.ndarray):
+    """project a vector onto the forward and left axes."""
     return float(np.dot(vector, forward)), float(np.dot(vector, left))
 
 
 def _clip(value: float, scale: float) -> float:
+    """scale a value and clip it to the range used by the model."""
     return float(np.clip(value / scale, -1.0, 1.0))
 
 
 def physical_feature_size(max_cars: int) -> int:
+    """return the flat feature size for the ego and visible cars."""
     return EGO_FEATURES + max_cars * CAR_FEATURES
 
 
 def extract_physical_state(env: CustomEnv) -> np.ndarray:
-    """Return a fixed-size ego-relative state without traffic route leakage."""
+    """return a fixed size ego relative state without route leakage."""
     ego = env.vehicle
     forward, left = _basis(float(ego.heading))
     ego_forward_velocity, ego_lateral_velocity = _coordinates(
@@ -68,6 +72,7 @@ def extract_physical_state(env: CustomEnv) -> np.ndarray:
 
     cars = env._requestable_vehicles()
     car_features: list[float] = []
+    # keep a fixed number of car slots so the model input never changes size
     for index in range(env.num_prox_cars):
         if index >= len(cars):
             car_features.extend([0.0] * CAR_FEATURES)
@@ -106,7 +111,7 @@ def extract_physical_state(env: CustomEnv) -> np.ndarray:
 def extract_state(
     env: CustomEnv, intents: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return physical features and the aligned requested-intent matrix."""
+    """return physical features and the aligned requested intent matrix."""
     if intents is None:
         intents = np.zeros((env.num_prox_cars, INTENT_FEATURES), dtype=np.float32)
     intents = np.asarray(intents, dtype=np.float32)

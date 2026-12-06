@@ -1,4 +1,4 @@
-"""Compare structured-MPC action rankings with short real rollouts."""
+"""compare structured mpc action rankings with short real rollouts."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ import torch
 from env.intersection import CustomEnv
 from mpc.driver import load_planner
 from mpc.intent import intent_message
-from mpc.kinematic import extract_physical_state
+from mpc.kinematics.state import extract_physical_state
 from mpc.world_model import crash_prob
 
 
 def collect_states(env, seeds, limit, behavior):
+    """collect structured states while a fixed behavior drives the env."""
     states = []
     for seed in seeds:
         env.reset(seed=seed)
@@ -40,6 +41,7 @@ def collect_states(env, seeds, limit, behavior):
 
 
 def replay(env, seed, prefix):
+    """reset the env and replay a stored action prefix."""
     env.reset(seed=seed)
     for action in prefix:
         env.request_intent(0)
@@ -49,6 +51,7 @@ def replay(env, seed, prefix):
 
 
 def actual_rollout(env, seed, prefix, first_action, follow_action, horizon):
+    """run a real rollout with one first action and a fixed follow action."""
     replay(env, seed, prefix)
     total = 0.0
     crashed = False
@@ -67,6 +70,7 @@ def actual_rollout(env, seed, prefix, first_action, follow_action, horizon):
 
 @torch.no_grad()
 def predicted_rollout(model, state, intents, first_action, follow_action, horizon, risk_weight):
+    """score one first action with the kinematic model over a short horizon."""
     device = next(model.parameters()).device
     state_tensor = torch.as_tensor(state, dtype=torch.float32, device=device).unsqueeze(0)
     intent_tensor = torch.as_tensor(
@@ -86,6 +90,7 @@ def predicted_rollout(model, state, intents, first_action, follow_action, horizo
 
 
 def main():
+    """compare predicted and real action rankings for structured states."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, default=Path("runs/world_model_kinematic/world_model.pt"))
     parser.add_argument("--output", type=Path, default=Path("runs/action_ranking_kinematic.csv"))
@@ -121,12 +126,14 @@ def main():
         if not states:
             parser.error("no evaluation states collected")
         rows = []
+        # track the best action for each mode
         best = {"none": [], "all": [], "actual": []}
         for index, item in enumerate(states):
             replay(env, item["seed"], item["prefix"])
             count = len(env._requestable_vehicles())
             replies = env.request_intent(count)
             all_intents = intent_message(replies, env.num_prox_cars)
+            # no intent baseline for the comparison
             no_intents = np.zeros_like(all_intents)
             actual = [
                 actual_rollout(

@@ -1,4 +1,4 @@
-"""MPC planner for the structured kinematic world model."""
+"""mpc planner for the structured kinematic world model."""
 
 from types import SimpleNamespace
 
@@ -8,6 +8,8 @@ from mpc.planner import DynamicsAdapter, TerminalMPC
 
 
 class KinematicPlanner:
+    """random shooting mpc over the structured kinematic model."""
+
     def __init__(
         self,
         model,
@@ -16,9 +18,11 @@ class KinematicPlanner:
         crash_pos_weight=20.0,
         risk_weight=5.0,
     ):
+        """build the mpc actor and set its risk weights."""
         if horizon < 1 or num_sequences < 1:
             raise ValueError("horizon and num_sequences must be positive")
         self.model = model
+        # pytorchrl expects a small actor config
         actor = SimpleNamespace(
             action_type="discrete",
             action_dims=model.num_actions,
@@ -45,6 +49,7 @@ class KinematicPlanner:
 
     @torch.no_grad()
     def predict(self, state, intents=None):
+        """return one driving action for a structured state."""
         self.mpc.device = next(self.model.parameters()).device
         state = torch.as_tensor(state, dtype=torch.float32, device=self.mpc.device)
         if state.ndim != 1 or state.shape[0] != self.model.state_dim:
