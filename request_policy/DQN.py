@@ -1,3 +1,5 @@
+"""dqn request policy for choosing how many cars to ask."""
+
 from collections import deque
 from copy import deepcopy
 
@@ -11,6 +13,7 @@ from .QNetwork import QNetwork
 
 
 def _frame(observation: np.ndarray) -> np.ndarray:
+    """resize two rgb frames and stack them on the channel axis."""
     if (
         observation.dtype != np.uint8
         or observation.ndim != 4
@@ -29,6 +32,7 @@ def _frame(observation: np.ndarray) -> np.ndarray:
 
 @torch.no_grad()
 def _greedy_action(q_net, frame):
+    """return the action with the highest q value."""
     return q_net(torch.tensor(frame)).argmax().item()
 
 
@@ -44,6 +48,7 @@ def _train_batch(
     gamma,
     max_grad_norm,
 ):
+    """run one huber loss update and return the loss."""
     with torch.no_grad():
         next_q_values = q_net_target(next_images).max(dim=1).values
         target_q_values = torch.where(
@@ -55,15 +60,17 @@ def _train_batch(
     loss = F.huber_loss(chosen_q_values, target_q_values)
     optimizer.zero_grad()
     loss.backward()
+    # keep gradients from exploding
     torch.nn.utils.clip_grad_norm_(q_net.parameters(), max_grad_norm)
     optimizer.step()
     return loss.item()
 
 
 class DQN:
-    """DQN choosing how many closest vehicles to query
-    implemented from https://github.com/DLR-RM/stable-baselines3/blob/master/stable_baselines3/dqn/dqn.py
+    """dqn that chooses how many closest vehicles to query.
 
+    adapted from the stable-baselines3 dqn implementation:
+    https://github.com/dlr-rm/stable-baselines3/blob/master/stable_baselines3/dqn/dqn.py
     """
 
     def __init__(
@@ -85,6 +92,7 @@ class DQN:
         max_grad_norm: float = 10,
         seed: int | None = None,
     ):
+        """create the replay buffer, networks, and optimizer."""
         if (
             not isinstance(request_action_space, spaces.Discrete)
             or request_action_space.start != 0
@@ -128,10 +136,10 @@ class DQN:
             exploration_initial_eps if self.exploration_steps else exploration_final_eps
         )
         self._n_calls = 0
-        self._n_updates = 0
         self._setup_model()
 
     def _setup_model(self):
+        """build the online and target q networks."""
         torch.manual_seed(int(self.rng.integers(2**31)))
         self.q_net = QNetwork(self.action_space)
         self.q_net_target = deepcopy(self.q_net).requires_grad_(False)
@@ -140,7 +148,7 @@ class DQN:
         )
 
     def _on_step(self):
-        """Update exploration and the target network once per observed transition."""
+        """update exploration and the target network once per transition."""
         self._n_calls += 1
         if self._n_calls % self.target_update_interval == 0:
             with torch.no_grad():
@@ -159,7 +167,7 @@ class DQN:
             )
 
     def train(self, gradient_steps: int, batch_size: int | None = None) -> float:
-        """sample replay and train the online network. Return the mean Huber loss."""
+        """sample replay and train the online network, returning mean loss."""
         if batch_size is None:
             batch_size = self.batch_size
         if gradient_steps < 1 or batch_size < 1 or not self.replay_buffer:
@@ -181,26 +189,21 @@ class DQN:
                 self.max_grad_norm,
             )
             losses.append(float(loss))
-            self._n_updates += 1
         return float(np.mean(losses))
 
-    def predict(
-        self,
-        observation: np.ndarray,
-        state=None,
-        episode_start=None,
-        deterministic: bool = False,
-    ):
-        """return (request action, state) for two arrow-free RGB frames."""
+    def predict(self, observation: np.ndarray, deterministic: bool = False):
+        """return the request action and a state placeholder."""
         if not deterministic and self.rng.random() < self.exploration_rate:
             action = self.rng.integers(self.action_space.n)
         else:
             action = _greedy_action(self.q_net, _frame(observation))
-        return int(action), state
+        # the second value is kept for callers that unpack (action, state)
+        return int(action), None
 
     def observe(
         self, image, action, net_reward, next_image, terminated, truncated
     ) -> float | None:
+        """store one transition and train when it is time."""
         if not self.action_space.contains(action):
             raise ValueError(f"invalid request action: {action}")
         transition = (

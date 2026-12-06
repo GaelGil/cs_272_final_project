@@ -1,3 +1,5 @@
+"""train the dqn request policy against the mpc driver."""
+
 import argparse
 import json
 from pathlib import Path
@@ -16,6 +18,7 @@ from request_policy.DQN import DQN
 
 
 def frame(env):
+    """return the current env frame resized to 84 by 84."""
     return np.array(
         Image.fromarray(env.render()).resize((84, 84), Image.Resampling.BILINEAR)
     )
@@ -32,6 +35,7 @@ def collect(
     extra_crash_penalty,
     driver,
 ):
+    """collect episodes, train the dqn, and save the best checkpoint."""
     history = []
     step = 0
     episode = 0
@@ -42,6 +46,7 @@ def collect(
         previous = current = frame(env)
         total = 0.0
         requests = 0
+        # the dqn sees the last two frames at each decision
         while True:
             request_observation = np.stack((previous, current))
             target, _ = dqn.predict(request_observation)
@@ -85,6 +90,7 @@ def collect(
             reward = float(np.mean([h["reward"] for h in recent]))
             crash_rate = float(np.mean([h["crashed"] for h in recent]))
             arrival_rate = float(np.mean([h["arrived"] for h in recent]))
+            # prefer fewer crashes, then more arrivals, then higher reward
             metric = (crash_rate, -arrival_rate, -reward)
             if best_metric is None or metric < best_metric:
                 best_metric = metric
@@ -114,6 +120,7 @@ def collect(
                 flush=True,
             )
     if best_episode == 0:
+        # save something if training ends before the first checkpoint
         torch.save(
             {
                 "model": dqn.q_net.state_dict(),
@@ -128,6 +135,7 @@ def collect(
 
 
 def main():
+    """parse args, build the env and planner, then train the dqn."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timesteps", type=int, default=10000)
     parser.add_argument("--request-cost", type=float, default=0.05)
@@ -154,6 +162,7 @@ def main():
     if args.extra_crash_penalty < 0:
         parser.error("--extra-crash-penalty must be non-negative")
     torch.manual_seed(args.seed)
+    # one thread is enough for this small loop
     torch.set_num_threads(1)
     env_config = train_config | {"request_cost": args.request_cost}
 
@@ -162,7 +171,7 @@ def main():
         render_mode="rgb_array",
     )
     request_action_space = spaces.Discrete(env.config["max_requestable_vehicles"] + 1)
-    planner, checkpoint, driver, risk_weight = load_planner(
+    planner, _, driver, risk_weight = load_planner(
         checkpoint_path,
         driver=args.driver,
         horizon=4,

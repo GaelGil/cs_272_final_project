@@ -1,3 +1,5 @@
+"""evaluate the request policy against fixed request strategies."""
+
 import argparse
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from request_policy.DQN import DQN
 
 
 def run_episode(env, planner, driver, requests, seed):
+    """run one episode and return reward, crash, arrival, timeout, and asks."""
     torch.manual_seed(seed)
     env.reset(seed=seed)
     previous = current = frame(env)
@@ -43,6 +46,7 @@ def run_episode(env, planner, driver, requests, seed):
         if terminated or truncated:
             crashed = bool(info["crashed"])
             arrived = bool(env.has_arrived(env.vehicle))
+            # a timeout means the episode ended without a crash or arrival
             return (
                 total,
                 crashed,
@@ -54,6 +58,7 @@ def run_episode(env, planner, driver, requests, seed):
 
 
 def main():
+    """load a request checkpoint and compare request strategies."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", choices=("image", "kinematic"))
     parser.add_argument("--checkpoint", type=Path)
@@ -123,7 +128,7 @@ def main():
         },
         render_mode="rgb_array",
     )
-    env._automatic_rendering = lambda: None  # Only decision frames are needed.
+    env._automatic_rendering = lambda: None  # only decision frames are needed
     try:
         if env.action_space["drive"].n != planner.model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
@@ -146,6 +151,7 @@ def main():
             f"cars={env.config['initial_vehicle_count']}, horizon={args.horizon}, "
             f"request cost={env.config['request_cost']} per car"
         )
+        # compare the learned policy against simple request baselines
         for name, requests in (
             ("never ask", "none"),
             ("ask closest", "closest"),
