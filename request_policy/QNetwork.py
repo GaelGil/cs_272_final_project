@@ -9,7 +9,7 @@ class QNetwork(nn.Module):
 
     def __init__(self, action_space: spaces.Discrete):
         super().__init__()
-        self.conv_1 = nn.Conv2d(3, 64, kernel_size=3, stride=2)
+        self.conv_1 = nn.Conv2d(6, 64, kernel_size=3, stride=2)
         self.layer_norm_1 = nn.LayerNorm(64, eps=0.001)
         self.conv_2 = nn.Conv2d(64, 64, kernel_size=3, padding=1)
         self.layer_norm_2 = nn.LayerNorm(64, eps=0.001)

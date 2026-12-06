@@ -78,7 +78,9 @@ def main():
             steps = requests = 0
             while True:
                 if dqn is not None:
-                    target, _ = dqn.predict(current, deterministic=True)
+                    target, _ = dqn.predict(
+                        np.stack((previous, current)), deterministic=True
+                    )
                 else:
                     count = len(env._requestable_vehicles())
                     target = (

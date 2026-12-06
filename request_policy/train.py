@@ -21,7 +21,16 @@ def frame(env):
     )
 
 
-def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
+def collect(
+    env,
+    dqn,
+    planner,
+    timesteps,
+    seed,
+    output,
+    checkpoint_config,
+    extra_crash_penalty,
+):
     history = []
     step = 0
     episode = 0
@@ -33,13 +42,22 @@ def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
         total = 0.0
         requests = 0
         while True:
-            target, _ = dqn.predict(current)
+            request_observation = np.stack((previous, current))
+            target, _ = dqn.predict(request_observation)
             replies = env.request_intent(target)
             message = intent_message(replies, env.num_prox_cars)
             action = planner.predict(np.stack((previous, frame(env))), message)
             _, reward, terminated, truncated, info = env.step(action)
             following = frame(env)
-            dqn.observe(current, target, reward, following, terminated, truncated)
+            training_reward = reward - extra_crash_penalty * float(info["crashed"])
+            dqn.observe(
+                request_observation,
+                target,
+                training_reward,
+                np.stack((current, following)),
+                terminated,
+                truncated,
+            )
             total += reward
             requests += info["cars_asked"]
             step += 1
@@ -108,6 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timesteps", type=int, default=10000)
     parser.add_argument("--request-cost", type=float, default=0.05)
+    parser.add_argument("--extra-crash-penalty", type=float, default=0.0)
     parser.add_argument(
         "--checkpoint", type=Path, default=Path("runs/world_model_new/world_model.pt")
     )
@@ -116,6 +135,8 @@ def main():
     args = parser.parse_args()
     if not args.checkpoint.is_file():
         parser.error(f"world model checkpoint not found: {args.checkpoint}")
+    if args.extra_crash_penalty < 0:
+        parser.error("--extra-crash-penalty must be non-negative")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     env_config = train_config | {"request_cost": args.request_cost}
@@ -148,7 +169,9 @@ def main():
     checkpoint_config = {
         "num_action": int(request_action_space.n),
         "image_size": 84,
+        "frames": 2,
         "request_cost": args.request_cost,
+        "extra_crash_penalty": args.extra_crash_penalty,
         "driver": "mpc",
     }
     args.output.mkdir(parents=True, exist_ok=True)
@@ -161,6 +184,7 @@ def main():
             args.seed,
             args.output,
             checkpoint_config,
+            args.extra_crash_penalty,
         )
     finally:
         env.close()

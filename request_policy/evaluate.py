@@ -23,7 +23,11 @@ def run_episode(env, planner, requests, seed):
                 requests
             ]
             if isinstance(requests, str)
-            else int(requests.predict(current, deterministic=True)[0])
+            else int(
+                requests.predict(
+                    np.stack((previous, current)), deterministic=True
+                )[0]
+            )
         )
         replies = env.request_intent(target)
         message = intent_message(replies, env.num_prox_cars)
@@ -92,6 +96,8 @@ def main():
         if env.action_space["drive"].n != model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
         dqn = DQN(env.action_space["request"], seed=config["seed"])
+        if request_checkpoint["config"].get("frames") != 2:
+            raise ValueError("request checkpoint must be retrained with two-frame observations")
         dqn.q_net.load_state_dict(request_checkpoint["model"])
         dqn.q_net.eval()
         planner = Planner(model, horizon=config["horizon"])

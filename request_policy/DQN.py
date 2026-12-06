@@ -10,12 +10,21 @@ from torch.nn import functional as F
 from .QNetwork import QNetwork
 
 
-def _frame(image: np.ndarray) -> np.ndarray:
-    if image.dtype != np.uint8 or image.ndim != 3 or image.shape[-1] != 3:
-        raise ValueError("expected a RGB image with shape (height, width, 3)")
-    return np.asarray(
-        Image.fromarray(image).resize((84, 84), Image.Resampling.BILINEAR)
-    )
+def _frame(observation: np.ndarray) -> np.ndarray:
+    if (
+        observation.dtype != np.uint8
+        or observation.ndim != 4
+        or observation.shape[0] != 2
+        or observation.shape[-1] != 3
+    ):
+        raise ValueError(
+            "expected two RGB frames with shape (2, height, width, 3)"
+        )
+    frames = [
+        np.asarray(Image.fromarray(image).resize((84, 84), Image.Resampling.BILINEAR))
+        for image in observation
+    ]
+    return np.concatenate(frames, axis=-1)
 
 
 @torch.no_grad()
@@ -182,7 +191,7 @@ class DQN:
         episode_start=None,
         deterministic: bool = False,
     ):
-        """return (request action, state) for one arrow free RGB observation."""
+        """return (request action, state) for two arrow-free RGB frames."""
         if not deterministic and self.rng.random() < self.exploration_rate:
             action = self.rng.integers(self.action_space.n)
         else:
