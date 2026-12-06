@@ -199,7 +199,7 @@ class DQN:
             np.int32(action),
             np.float32(net_reward),
             _frame(next_image),
-            bool(terminated),
+            bool(terminated or truncated),
         )
 
         self.replay_buffer.append(transition)
