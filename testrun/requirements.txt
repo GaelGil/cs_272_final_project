@@ -1,0 +1,6 @@
+highway-env==1.12.1
+gymnasium==1.4.0
+gym==0.26.2
+torch==2.15.0
+pytorchrl==3.2.15
+numpy
