@@ -1,24 +1,23 @@
+"""custom intersection environment with intent arrows."""
+
 from __future__ import annotations
 
 import math
 
 import gymnasium as gym
-import highway_env
 import numpy as np
 import pygame
 from highway_env.envs.common.graphics import EnvViewer
 from highway_env.envs.intersection_env import IntersectionEnv
 from highway_env.vehicle.kinematics import Vehicle
 
-gym.register_envs(highway_env)
-
 
 class CustomEnv(IntersectionEnv):
-    """our custom env with intent arrows"""
+    """intersection env that lets the ego car ask nearby cars for intent."""
 
     @classmethod
     def default_config(cls):
-        """just a default config"""
+        """return the default config with our traffic and intent settings."""
         config = super().default_config()
         config.update(
             {
@@ -29,23 +28,21 @@ class CustomEnv(IntersectionEnv):
                 "draw_intentions": True,
                 "scaling": 5.5,
                 "intent_arrow_length": 12.0,
-                "intent_destination_tilt": 0.2,  # tilt slightly in the intended destination
+                "intent_destination_tilt": 0.2,  # tilt slightly toward the destination
                 "max_requestable_vehicles": 10,
-                "intent_lookahead_seconds": 2.0,
                 "request_cost": 0.05,
             }
         )
         return config
 
     def __init__(self, config=None, render_mode="human"):
+        """create the environment with the given config and render mode."""
         super().__init__(config=config, render_mode=render_mode)
 
     def define_spaces(self):
-        """drive actions * request choices and obs + message"""
+        """define drive actions, request choices, and the message space."""
         super().define_spaces()
-        self.num_prox_cars = int(
-            self.config["max_requestable_vehicles"]
-        )  # 4 nearest cars
+        self.num_prox_cars = int(self.config["max_requestable_vehicles"])
         self.action_space = gym.spaces.Dict(
             {
                 "drive": self.action_space,
@@ -60,7 +57,7 @@ class CustomEnv(IntersectionEnv):
         )
 
     def _spawn_vehicle(self, *args, **kwargs):
-        """spawn a car and set its speed accordingly to env"""
+        """spawn a car and set its speed from the traffic config."""
         vehicle = super()._spawn_vehicle(*args, **kwargs)
         if vehicle is None:
             return None
@@ -68,6 +65,7 @@ class CustomEnv(IntersectionEnv):
         speed = self.np_random.normal(
             self.config["traffic_speed_mean"], self.config["traffic_speed_std"]
         )
+        # keep the sampled speed inside the configured range
         vehicle.speed = float(
             np.clip(
                 speed,
@@ -79,12 +77,12 @@ class CustomEnv(IntersectionEnv):
         return vehicle
 
     def _reset(self):
-        """reset the env"""
+        """clear any pending request before the base reset."""
         self._request = None
         super()._reset()
 
     def _requestable_vehicles(self):
-        """which cars are in the screen, those are requestable"""
+        """return visible cars, closest first, up to the request limit."""
         visible = self.road.close_vehicles_to(
             self.vehicle, self.PERCEPTION_DISTANCE, see_behind=False, sort=False
         )
@@ -100,6 +98,7 @@ class CustomEnv(IntersectionEnv):
         camera = self.viewer.window_position() if self.viewer else self.vehicle.position
         lower = camera - size * center
         upper = lower + size
+        # only keep cars inside the camera view
         visible = [
             v for v in visible if np.all((lower <= v.position) & (v.position < upper))
         ]
@@ -107,7 +106,7 @@ class CustomEnv(IntersectionEnv):
         return visible[: self.config["max_requestable_vehicles"]]
 
     def request_intent(self, target: int = 0) -> list[str | None]:
-        """request intents from up to target closest eligible vehicles"""
+        """ask up to target closest visible cars for their intent."""
         cars = self._requestable_vehicles()[: max(0, target)]
         self._request = [(car, self._intent(car)) for car in cars]
         if cars and self.viewer is not None:
@@ -115,19 +114,16 @@ class CustomEnv(IntersectionEnv):
         return [reply for _, reply in self._request]
 
     def step(self, action):
+        """step the base env and charge the request cost."""
         requests = self._request or []
         self._request = None
         obs, reward, terminated, truncated, info = super().step(action)
         reward -= self.config["request_cost"] * len(requests)
-        info.update(
-            request_target=len(requests),
-            requested_vehicle_intent=[reply for _, reply in requests],
-            cars_asked=len(requests),
-        )
+        info["cars_asked"] = len(requests)
         return obs, reward, terminated, truncated, info
 
     def _intent(self, vehicle: Vehicle | None) -> str | None:
-        """get intent"""
+        """return the turn or yield intent for one car."""
         if vehicle is None or vehicle.crashed or not getattr(vehicle, "route", None):
             return None
         if getattr(vehicle, "is_yielding", False):
@@ -156,6 +152,7 @@ class CustomEnv(IntersectionEnv):
         return None
 
     def _overlay_vehicles(self):
+        """return the cars whose intent arrows should be drawn."""
         return (
             [car for car, _ in self._request]
             if self._request and self.config["draw_intentions"]
@@ -163,6 +160,7 @@ class CustomEnv(IntersectionEnv):
         )
 
     def render(self):
+        """render the env and draw intent arrows for requested cars."""
         if self.render_mode == "rgb_array" and self.viewer is None:
             self.viewer = EnvViewer(self)
             self.viewer.enabled = True
@@ -180,6 +178,7 @@ class CustomEnv(IntersectionEnv):
         return self.viewer.get_image()
 
     def _draw_intent(self, surface, vehicle: Vehicle):
+        """draw one intent arrow on the simulation surface."""
         maneuver = self._intent(vehicle)
         if maneuver is None:
             return
@@ -220,4 +219,5 @@ class CustomEnv(IntersectionEnv):
             end[0] - head * math.cos(angle + math.pi / 6),
             end[1] - head * math.sin(angle + math.pi / 6),
         )
+        # draw a simple filled arrow head
         pygame.draw.polygon(surface, color, [end, arrow_left, arrow_right])
