@@ -1,11 +1,11 @@
-"""Load either the image or structured kinematic MPC driver."""
+"""load either the image or structured kinematic mpc driver."""
 
 from pathlib import Path
 
 import torch
 
-from mpc.kinematic_model import KinematicWorldModel
-from mpc.kinematic_planner import KinematicPlanner
+from mpc.kinematics.model import KinematicWorldModel
+from mpc.kinematics.planner import KinematicPlanner
 from mpc.planner import Planner
 from mpc.world_model import WorldModel
 
@@ -17,8 +17,10 @@ def load_planner(
     num_sequences: int = 256,
     risk_weight: float | None = None,
 ):
+    """load a checkpoint and return its planner and driver settings."""
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     config = checkpoint["config"]
+    # old checkpoints used model_type instead of driver
     checkpoint_driver = config.get("driver", config.get("model_type", "image"))
     if checkpoint_driver == "mpc":
         checkpoint_driver = "image"
@@ -29,6 +31,7 @@ def load_planner(
             f"checkpoint is for driver={checkpoint_driver!r}, requested {driver!r}"
         )
     if risk_weight is None:
+        # the structured driver uses a lower default risk
         risk_weight = 5.0 if driver == "kinematic" else 6.5
 
     if driver == "image":

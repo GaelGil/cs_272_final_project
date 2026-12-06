@@ -1,3 +1,5 @@
+"""image world model used by the mpc planner."""
+
 import math
 
 import torch
@@ -6,11 +8,15 @@ from torch.nn import functional as F
 
 
 def crash_prob(logits, pos_weight=20.0):
+    """turn crash logits into probabilities with a positive weight."""
     return (logits - math.log(pos_weight)).sigmoid()
 
 
 class WorldModel(nn.Module):
+    """encode frames, predict the next latent, and decode the next image."""
+
     def __init__(self, num_actions: int, latent_dim: int = 128, intent_dim: int = 0):
+        """build the encoder, dynamics, heads, and decoder."""
         super().__init__()
         self.num_actions = int(num_actions)
         self.intent_dim = int(intent_dim)
@@ -61,6 +67,8 @@ class WorldModel(nn.Module):
         )
 
     def encode(self, frames, intents=None):
+        """encode two frames and optional intents into one latent."""
+        # stack the two frames on the channel axis
         x = frames.float().permute(0, 1, 4, 2, 3).flatten(1, 2) / 255.0
         latent = self.encoder(x)
         if self.intent_encoder is not None:
@@ -77,6 +85,7 @@ class WorldModel(nn.Module):
         return latent
 
     def predict(self, latent, action):
+        """predict the next latent, reward, done logit, and crash logit."""
         inputs = torch.cat(
             (latent, F.one_hot(action.long(), self.num_actions).float()), -1
         )
@@ -88,8 +97,10 @@ class WorldModel(nn.Module):
         )
 
     def decode(self, latent):
+        """decode a latent into an rgb image."""
         return self.decoder(latent).permute(0, 2, 3, 1)
 
     def forward(self, frames, action, intents=None):
+        """return the predicted next image and reward."""
         latent, reward, _, _ = self.predict(self.encode(frames, intents), action)
         return self.decode(latent), reward

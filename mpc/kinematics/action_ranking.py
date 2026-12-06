@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import csv
 from pathlib import Path
 
@@ -14,6 +13,18 @@ from mpc.driver import load_planner
 from mpc.intent import intent_message
 from mpc.kinematics.state import extract_physical_state
 from mpc.world_model import crash_prob
+
+
+CONFIG = {
+    "checkpoint": Path("runs/world_model_kinematic/world_model.pt"),
+    "output": Path("runs/action_ranking_kinematic.csv"),
+    "seed": 2007,
+    "seeds": 20,
+    "states": 100,
+    "horizon": 4,
+    "risk_weight": 5.0,
+    "behavior": "FASTER",
+}
 
 
 def collect_states(env, seeds, limit, behavior):
@@ -91,24 +102,15 @@ def predicted_rollout(model, state, intents, first_action, follow_action, horizo
 
 def main():
     """compare predicted and real action rankings for structured states."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", type=Path, default=Path("runs/world_model_kinematic/world_model.pt"))
-    parser.add_argument("--output", type=Path, default=Path("runs/action_ranking_kinematic.csv"))
-    parser.add_argument("--seed", type=int, default=2007)
-    parser.add_argument("--seeds", type=int, default=20)
-    parser.add_argument("--states", type=int, default=100)
-    parser.add_argument("--horizon", type=int, default=4)
-    parser.add_argument("--risk-weight", type=float, default=5.0)
-    parser.add_argument("--behavior", choices=("FASTER", "IDLE", "SLOWER"), default="FASTER")
-    args = parser.parse_args()
-    if not args.checkpoint.is_file():
-        parser.error(f"checkpoint not found: {args.checkpoint}")
+    config = CONFIG
+    if not config["checkpoint"].is_file():
+        raise FileNotFoundError(config["checkpoint"])
 
     planner, checkpoint, driver, _ = load_planner(
-        args.checkpoint,
+        config["checkpoint"],
         driver="kinematic",
-        horizon=args.horizon,
-        risk_weight=args.risk_weight,
+        horizon=config["horizon"],
+        risk_weight=config["risk_weight"],
     )
     model = planner.model
     env = CustomEnv(
@@ -116,15 +118,18 @@ def main():
         render_mode="rgb_array",
     )
     env._automatic_rendering = lambda: None
-    behavior = env.action_type.actions_indexes[args.behavior]
+    behavior = env.action_type.actions_indexes[config["behavior"]]
     actions = list(range(env.action_space["drive"].n))
     names = {index: name for name, index in env.action_type.actions_indexes.items()}
     try:
         states = collect_states(
-            env, range(args.seed, args.seed + args.seeds), args.states, behavior
+            env,
+            range(config["seed"], config["seed"] + config["seeds"]),
+            config["states"],
+            behavior,
         )
         if not states:
-            parser.error("no evaluation states collected")
+            raise ValueError("no evaluation states collected")
         rows = []
         # track the best action for each mode
         best = {"none": [], "all": [], "actual": []}
@@ -142,7 +147,7 @@ def main():
                     item["prefix"],
                     action,
                     behavior,
-                    args.horizon,
+                    config["horizon"],
                 )
                 for action in actions
             ]
@@ -157,8 +162,8 @@ def main():
                         intents,
                         action,
                         behavior,
-                        args.horizon,
-                        args.risk_weight,
+                        config["horizon"],
+                        config["risk_weight"],
                     )
                     for action in actions
                 ]
@@ -177,8 +182,8 @@ def main():
                         "actual_arrived": result[2],
                     }
                 )
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        with args.output.open("w", newline="") as output:
+        config["output"].parent.mkdir(parents=True, exist_ok=True)
+        with config["output"].open("w", newline="") as output:
             writer = csv.DictWriter(output, fieldnames=rows[0].keys())
             writer.writeheader()
             writer.writerows(rows)
@@ -189,7 +194,7 @@ def main():
             "intent changes model top action: "
             f"{sum(a != b for a, b in zip(best['none'], best['all']))}/{len(states)}"
         )
-        print(f"saved {args.output}")
+        print(f"saved {config['output']}")
     finally:
         env.close()
 

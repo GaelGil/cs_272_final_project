@@ -1,6 +1,5 @@
-"""watch a saved world model drive using random shooting MPC."""
+"""watch a saved world model drive using random shooting mpc."""
 
-import argparse
 from pathlib import Path
 
 import numpy as np
@@ -10,36 +9,26 @@ from env.intersection import CustomEnv
 from env_config import train_config
 from mpc.driver import load_planner
 from mpc.intent import intent_message
-from mpc.kinematic import extract_physical_state
+from mpc.kinematics.state import extract_physical_state
 from mpc.train import frame
 from request_policy.DQN import DQN
 
 
+CONFIG = {
+    "driver": "image",
+    "checkpoint": Path("runs/world_model_new/world_model.pt"),
+    "request_checkpoint": Path("runs/request_policy/dqn.pt"),
+    "episodes": 10,
+    "seed": 2007,
+    "horizon": 4,
+    "num_sequences": 256,
+    "requests": "none",  # random, closest, none, dqn
+}
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--driver", choices=("image", "kinematic"), default="image")
-    parser.add_argument("--checkpoint", type=Path)
-    parser.add_argument("--request-checkpoint", type=Path, default=Path("runs/request_policy/dqn.pt"))
-    parser.add_argument("--episodes", type=int, default=10)
-    parser.add_argument("--seed", type=int, default=2007)
-    parser.add_argument(
-        "--requests", choices=("random", "closest", "none", "dqn"), default="none"
-    )
-    args = parser.parse_args()
-    config = {
-        "checkpoint": args.checkpoint
-        or {
-            "image": Path("runs/world_model/world_model.pt"),
-            "kinematic": Path("runs/world_model_kinematic/world_model.pt"),
-        }[args.driver],
-        "driver": args.driver,
-        "request_checkpoint": args.request_checkpoint,
-        "episodes": args.episodes,
-        "seed": args.seed,
-        "horizon": 4,
-        "num_sequences": 256,
-        "requests": args.requests,
-    }
+    """load a checkpoint and run a small interactive demo."""
+    config = CONFIG
 
     if config["episodes"] < 1:
         raise ValueError("episodes must be positive")
@@ -48,6 +37,7 @@ def main():
 
     torch.set_num_threads(1)
     torch.manual_seed(config["seed"])
+    # small rng for the random request baseline
     rng = np.random.default_rng(config["seed"])
     checkpoint = torch.load(config["checkpoint"], map_location="cpu", weights_only=True)
     planner, _, driver, risk_weight = load_planner(
@@ -72,6 +62,7 @@ def main():
         if env.action_space["drive"].n != planner.model.num_actions:
             raise ValueError("checkpoint driving actions do not match the environment")
         dqn = None
+        # optionally load the learned request policy
         if config["requests"] == "dqn":
             request_checkpoint = torch.load(
                 config["request_checkpoint"], map_location="cpu", weights_only=True
