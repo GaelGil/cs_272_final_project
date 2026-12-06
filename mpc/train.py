@@ -20,7 +20,16 @@ def frame(env):
     )
 
 
-def collect(env, episodes, seed, collectors, planner=None, episode_offset=0):
+def collect(
+    env,
+    episodes,
+    seed,
+    collectors,
+    planner=None,
+    episode_offset=0,
+    request_zero_prob=0.5,
+    add_request_cost_back=True,
+):
     rng = np.random.default_rng(seed)
     actions = range(env.action_space["drive"].n)
     faster = env.action_type.actions_indexes["FASTER"]
@@ -36,11 +45,10 @@ def collect(env, episodes, seed, collectors, planner=None, episode_offset=0):
         brake_chance = rng.uniform(0.0, 0.6)
         brake_steps = 0
         while True:
-            target = (
-                0
-                if rng.random() < 0.5
-                else int(rng.integers(len(env._requestable_vehicles()) + 1))
-            )
+            if request_zero_prob and rng.random() < request_zero_prob:
+                target = 0
+            else:
+                target = int(rng.integers(len(env._requestable_vehicles()) + 1))
             replies = env.request_intent(target)
             message = intent_message(replies, env.num_prox_cars)
             observation = np.stack((previous, frame(env)))
@@ -63,7 +71,8 @@ def collect(env, episodes, seed, collectors, planner=None, episode_offset=0):
                 else:
                     action = int(rng.choice(others))
             _, reward, terminated, truncated, info = env.step(action)
-            reward += env.config["request_cost"] * info["cars_asked"]
+            if add_request_cost_back:
+                reward += env.config["request_cost"] * info["cars_asked"]
             following = frame(env)
             rows.append(
                 (
@@ -238,12 +247,33 @@ def main():
         choices=["random", "uniform", "faster", "slower", "mpc"],
     )
     parser.add_argument("--planner-checkpoint", type=Path)
+    parser.add_argument("--intent-dim", type=int, default=50)
+    parser.add_argument("--request-zero-prob", type=float, default=0.5)
+    parser.add_argument(
+        "--add-request-cost-back",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     parser.add_argument("--near-crash-weight", type=float, default=3.0)
+    parser.add_argument(
+        "--action-balance",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--episode-safe-windows",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     args = parser.parse_args()
     if args.episodes < 2 or args.epochs < 1:
         parser.error("need at least two episodes and one epoch")
     if not np.isfinite(args.crash_weight) or args.crash_weight < 1:
         parser.error("--crash-weight must be finite and at least 1")
+    if args.intent_dim < 0:
+        parser.error("--intent-dim must be non-negative")
+    if not 0 <= args.request_zero_prob <= 1:
+        parser.error("--request-zero-prob must be between 0 and 1")
     if args.near_crash_weight < 0:
         parser.error("--near-crash-weight must be non-negative")
     if (
@@ -271,6 +301,8 @@ def main():
                 or cached["episodes"] != args.episodes
                 or cached["seed"] != args.seed
                 or cached.get("collectors") != args.collectors
+                or cached.get("request_zero_prob") != args.request_zero_prob
+                or cached.get("add_request_cost_back") != args.add_request_cost_back
                 or len(cached["training"]) != 8
             ):
                 parser.error(
@@ -300,7 +332,13 @@ def main():
             validation_episodes = max(1, args.episodes // 5)
             training_episodes = args.episodes - validation_episodes
             training = collect(
-                env, training_episodes, args.seed, args.collectors, collector_planner
+                env,
+                training_episodes,
+                args.seed,
+                args.collectors,
+                collector_planner,
+                request_zero_prob=args.request_zero_prob,
+                add_request_cost_back=args.add_request_cost_back,
             )
             validation = collect(
                 env,
@@ -309,6 +347,8 @@ def main():
                 args.collectors,
                 collector_planner,
                 training_episodes,
+                args.request_zero_prob,
+                args.add_request_cost_back,
             )
             args.data.parent.mkdir(parents=True, exist_ok=True)
             torch.save(
@@ -317,6 +357,8 @@ def main():
                     "episodes": args.episodes,
                     "seed": args.seed,
                     "collectors": args.collectors,
+                    "request_zero_prob": args.request_zero_prob,
+                    "add_request_cost_back": args.add_request_cost_back,
                     "training": training.tensors,
                     "validation": validation.tensors,
                 },
@@ -324,7 +366,7 @@ def main():
             )
             print(f"saved episodes to {args.data}", flush=True)
         model = WorldModel(
-            env.action_space["drive"].n, intent_dim=env.num_prox_cars * 5
+            env.action_space["drive"].n, intent_dim=args.intent_dim
         ).to(device)
         slower = env.action_type.actions_indexes["SLOWER"]
     finally:
@@ -334,7 +376,11 @@ def main():
         f"crashes={training.tensors[6].sum().item()} train, {validation.tensors[6].sum().item()} validation",
         flush=True,
     )
-    training_starts = sequence_starts(training)
+    training_starts = (
+        sequence_starts(training)
+        if args.episode_safe_windows
+        else training_windows(training)
+    )
     validation_starts = sequence_starts(validation)
     if not len(training_starts) or not len(validation_starts):
         parser.error("need at least one three-step sequence in each split")
@@ -344,16 +390,20 @@ def main():
     near[: len(crashed) - window + 1] = crashed.unfold(0, window, 1).any(1)
     first_actions = training.tensors[1][training_starts]
     action_counts = torch.bincount(first_actions, minlength=model.num_actions).float()
-    action_weights = action_counts.sum() / action_counts.clamp_min(1)
-    weights = (
-        1 + args.near_crash_weight * near[training_starts].float()
-    ) * action_weights[first_actions]
+    weights = 1 + args.near_crash_weight * near[training_starts].float()
+    if args.action_balance:
+        action_weights = action_counts.sum() / action_counts.clamp_min(1)
+        weights = weights * action_weights[first_actions]
     print(
         f"training starts by action: {action_counts.tolist()}; "
         f"near-crash starts={int(near[training_starts].sum())}",
         flush=True,
     )
-    sampler = WeightedRandomSampler(weights, len(training_starts), replacement=True)
+    sampler = (
+        WeightedRandomSampler(weights, len(training_starts), replacement=True)
+        if args.action_balance or args.near_crash_weight
+        else None
+    )
     args.output.mkdir(parents=True, exist_ok=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     crash_pos_weight = torch.tensor(args.crash_pos_weight, device=device)
@@ -362,7 +412,12 @@ def main():
     for epoch in range(args.epochs):
         model.train()
         total = 0.0
-        for indices in DataLoader(training_starts, batch_size=32, sampler=sampler):
+        for indices in DataLoader(
+            training_starts,
+            batch_size=32,
+            shuffle=sampler is None,
+            sampler=sampler,
+        ):
             frames = training.tensors[0][indices].to(device)
             messages = training.tensors[7][indices].to(device)
             latent = model.encode(frames, messages)

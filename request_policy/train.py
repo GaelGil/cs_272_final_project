@@ -25,7 +25,7 @@ def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
     history = []
     step = 0
     episode = 0
-    best_reward = -float("inf")
+    best_metric = None
     best_episode = 0
     while step < timesteps:
         env.reset(seed=seed + episode)
@@ -60,8 +60,11 @@ def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
         if episode % 10 == 0:
             recent = history[-10:]
             reward = float(np.mean([h["reward"] for h in recent]))
-            if reward > best_reward:
-                best_reward = reward
+            crash_rate = float(np.mean([h["crashed"] for h in recent]))
+            arrival_rate = float(np.mean([h["arrived"] for h in recent]))
+            metric = (crash_rate, -arrival_rate, -reward)
+            if best_metric is None or metric < best_metric:
+                best_metric = metric
                 best_episode = episode
                 torch.save(
                     {
@@ -69,7 +72,12 @@ def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
                         "config": checkpoint_config,
                         "seed": seed,
                         "episode": episode,
-                        "metric": reward,
+                        "metric": crash_rate,
+                        "selection": {
+                            "crash_rate": crash_rate,
+                            "arrival_rate": arrival_rate,
+                            "reward": reward,
+                        },
                     },
                     output / "dqn.pt",
                 )
@@ -79,7 +87,7 @@ def collect(env, dqn, planner, timesteps, seed, output, checkpoint_config):
                 f"requests = {np.mean([h['requests'] for h in recent]):.1f}, "
                 f"crashed = {np.mean([h['crashed'] for h in recent]):.0%}, "
                 f"epsilon = {dqn.exploration_rate:.2f}, "
-                f"best = {best_reward:.3f} (episode {best_episode})",
+                f"best crash rate = {best_metric[0]:.0%} (episode {best_episode})",
                 flush=True,
             )
     if best_episode == 0:
@@ -101,7 +109,7 @@ def main():
     parser.add_argument("--timesteps", type=int, default=10000)
     parser.add_argument("--request-cost", type=float, default=0.05)
     parser.add_argument(
-        "--checkpoint", type=Path, default=Path("runs/world_model/world_model.pt")
+        "--checkpoint", type=Path, default=Path("runs/world_model_new/world_model.pt")
     )
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--output", type=Path, default=Path("runs/request_policy"))

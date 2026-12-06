@@ -67,7 +67,7 @@ def run_episode(env, planner, seed, actions=None, crash_rows=None):
 
 def main():
     config = {
-        "checkpoint": Path("runs/world_model_intent/world_model.pt"),
+        "checkpoint": Path("runs/world_model_new/world_model.pt"),
         "seed": 2007,
         "episodes": 100,
         "diagnostics": Path("runs/mpc_precrash.csv"),
@@ -116,9 +116,9 @@ def main():
         ] + [
             (
                 f"MPC horizon 4 risk {weight}",
-                Planner(model, horizon=4, risk_weight=weight),
+                Planner(model, horizon=4, risk_weight=7.5),
             )
-            for weight in (0, 1, 2.5, 5, 10)
+            for weight in (0, 1, 2.5, 5, 5.5, 10)
         ]
         for name, planner in planners:
             actions = Counter() if not isinstance(planner, str) else None
