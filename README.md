@@ -44,19 +44,19 @@ Train and evaluate the intent query DDQN, we used 50000 steps, query cost of 0.0
 
 ```bash
 python -m dqn.train_query_dqn --traffic --device cuda \
-  --mpc-checkpoint runs/intent_mpc_label_all_dgx.pt
+  --mpc-checkpoint runs/mpc.pt
 python -m dqn.evaluate_query --traffic --device cuda \
-  --mpc-checkpoint runs/intent_mpc_label_all_dgx.pt \
+  --mpc-checkpoint runs/mpc.pt \
   --checkpoint runs/intent_query_ddqn.pt --episodes 300
 ```
 
-## scenarios for evaluation
+## Scenarios for evaluation
 
 `--scenario` takes comma-separated modifiers. non-default scenarios turn traffic
 on.
 
-- `default`: current environment. use with `--traffic` for the standard 5 cars
-  and 0.6 spawn chance.
+- `default`: current environment (`--traffic` flag that uses standard 5 cars
+  and 0.6 spawn chance.)
 - `traffic`: high traffic. sets 12 initial cars and spawn chance 1.0.
 - `fast`: faster driving. sets ego start speed and traffic target speed to
   13 m/s.
