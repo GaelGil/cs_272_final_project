@@ -19,6 +19,11 @@ def parse_args():
     p.add_argument("--seed", type=int, default=10_000)
     p.add_argument("--query-cost", type=float, default=0.05)
     p.add_argument("--traffic", action="store_true")
+    p.add_argument(
+        "--scenario",
+        default="default",
+        help="comma-separated env modifiers: traffic, fast, tailgate",
+    )
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
 
@@ -32,6 +37,7 @@ def main():
         traffic=args.traffic,
         query_cost=args.query_cost,
         device=args.device,
+        scenario=args.scenario,
     )
     actor, _, _ = build_query_dqn(env.observation_space, env.action_space, device)
     load_checkpoint(actor, args.checkpoint, device)

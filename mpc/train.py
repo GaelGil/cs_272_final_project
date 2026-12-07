@@ -1,5 +1,3 @@
-"""train the model-based mpc agent on intersection-v2."""
-
 from __future__ import annotations
 
 import argparse

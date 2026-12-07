@@ -24,6 +24,11 @@ def parse_args():
         action="store_true",
         help="keep the manual intent observation without revealing anything",
     )
+    p.add_argument(
+        "--scenario",
+        default="default",
+        help="comma-separated env modifiers: traffic, fast, tailgate",
+    )
     p.add_argument("--query-cost", type=float, default=0.05)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
@@ -41,6 +46,7 @@ def main():
         seed=args.seed,
         traffic=args.traffic,
         intent_mode=("manual" if intent_mode == "none" else intent_mode or "none"),
+        scenario=args.scenario,
     )
     envs, actor, algorithm, _ = build_runtime(cfg=cfg, device=device)
     load_checkpoint(actor, args.checkpoint, device)

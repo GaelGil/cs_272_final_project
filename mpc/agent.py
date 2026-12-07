@@ -30,6 +30,7 @@ class AgentConfig:
     update_alpha: float = 0.0
     max_grad_norm: float = 0.5
     intent_mode: str = "none"
+    scenario: str = "default"
 
 
 def make_vec_env(
@@ -37,10 +38,11 @@ def make_vec_env(
     traffic: bool,
     log_dir: str | None = None,
     intent_mode: str = "none",
+    scenario: str = "default",
 ):
     """create a single-environment pytorchrl VecEnv and its old gym spaces."""
     env_cls = IntentHighwayMPCEnv if intent_mode != "none" else HighwayMPCEnv
-    env_kwargs = {"seed": seed, "traffic": traffic}
+    env_kwargs = {"seed": seed, "traffic": traffic, "scenario": scenario}
     if intent_mode != "none":
         env_kwargs["intent_mode"] = intent_mode
     # the factory returns (make_vec_env, action_space, observation_space).
@@ -96,6 +98,7 @@ def build_runtime(cfg: AgentConfig, device, log_dir: str | None = None):
         traffic=cfg.traffic,
         log_dir=log_dir,
         intent_mode=cfg.intent_mode,
+        scenario=cfg.scenario,
     )
     actor = build_actor(observation_space, action_space, cfg, device)
     algorithm, algorithm_name = build_algorithm(envs, actor, cfg, device)

@@ -14,6 +14,27 @@ VISIBLE_TRAFFIC_SLOTS = (
     7  # intersection observation has one ego row plus 7 traffic rows
 )
 
+# scenario modifiers can be combined, e.g. "traffic,fast".
+SCENARIO_MODIFIERS = {"default", "traffic", "fast", "tailgate"}
+TRAFFIC_COUNT = 12
+TRAFFIC_SPAWN = 1.0
+FAST_SPEED = 13.0
+TAILGATE_DISTANCE = 3.0
+TAILGATE_TIME = 0.5
+
+
+def parse_scenario(raw: str) -> set[str]:
+    """parse comma-separated scenario modifiers."""
+    names = {name.strip() for name in raw.split(",") if name.strip()}
+    if not names:
+        names = {"default"}
+    unknown = names - SCENARIO_MODIFIERS
+    if unknown:
+        raise ValueError(f"unknown scenario modifiers: {sorted(unknown)}")
+    if "default" in names and len(names) > 1:
+        raise ValueError("default cannot be combined with other scenarios")
+    return names
+
 
 def _flatten_observation(obs: np.ndarray) -> np.ndarray:
     """flatten and pad/truncate the variable-length kinematics tensor."""
@@ -32,8 +53,18 @@ def _flatten_observation(obs: np.ndarray) -> np.ndarray:
 class HighwayMPCEnv:
     """single continuous-action intersection-v2 environment."""
 
-    def __init__(self, seed: int = 0, traffic: bool = False, render_mode=None):
+    def __init__(
+        self,
+        seed: int = 0,
+        traffic: bool = False,
+        render_mode=None,
+        scenario: str = "default",
+    ):
         self._pending_seed = seed
+        names = parse_scenario(scenario)
+        # any non-default scenario needs traffic to be meaningful.
+        traffic = traffic or names != {"default"}
+        high_traffic = "traffic" in names
         config = {
             "action": {"type": "ContinuousAction"},
             "observation": {
@@ -42,11 +73,17 @@ class HighwayMPCEnv:
                 "features": FEATURES,
                 "flatten": True,
             },
-            "initial_vehicle_count": 5 if traffic else 0,
-            "spawn_probability": 0.6 if traffic else 0.0,
+            "initial_vehicle_count": (
+                TRAFFIC_COUNT if high_traffic else (5 if traffic else 0)
+            ),
+            "spawn_probability": (
+                TRAFFIC_SPAWN if high_traffic else (0.6 if traffic else 0.0)
+            ),
             "duration": 13,
         }
         self.env = gym.make("intersection-v2", config=config, render_mode=render_mode)
+        self._fast_speed = FAST_SPEED if "fast" in names else None
+        self._tailgate = "tailgate" in names
 
         # pytorchrl's actors inspect old-gym spaces.
         self.action_space = old_gym.spaces.Box(
@@ -67,13 +104,34 @@ class HighwayMPCEnv:
         obs, _ = self.env.reset(**kwargs)
         return obs
 
+    def _apply_scenario(self, reset: bool = False):
+        """apply fast and tailgating traits to the current traffic."""
+        if self._fast_speed is None and not self._tailgate:
+            return
+        ego = self.unwrapped.vehicle
+        if reset and self._fast_speed is not None:
+            ego.speed = max(ego.speed, self._fast_speed)
+        for vehicle in self.unwrapped.road.vehicles:
+            if vehicle is ego:
+                continue
+            if self._fast_speed is not None:
+                vehicle.target_speed = self._fast_speed
+                if reset:
+                    vehicle.speed = self._fast_speed
+            if self._tailgate:
+                vehicle.DISTANCE_WANTED = TAILGATE_DISTANCE
+                vehicle.TIME_WANTED = TAILGATE_TIME
+
     def reset(self, **kwargs):
         obs = self._reset_raw(**kwargs)
+        self._apply_scenario(reset=True)
         return _flatten_observation(obs)
 
     def _step_raw(self, action):
         action = np.asarray(action, dtype=np.float32).reshape(2)
         obs, reward, terminated, truncated, info = self.env.step(action)
+        # new cars spawned during the step also need the scenario traits.
+        self._apply_scenario()
         # highwayenv splits term and trunc; pytorchrl expects one done flag.
         done = bool(terminated or truncated)
         info = dict(info or {})
@@ -109,10 +167,16 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         traffic: bool = False,
         render_mode=None,
         intent_mode: str = "manual",
+        scenario: str = "default",
     ):
         if intent_mode not in {"manual", "random", "all"}:
             raise ValueError("intent_mode must be 'manual', 'random', or 'all'")
-        super().__init__(seed=seed, traffic=traffic, render_mode=render_mode)
+        super().__init__(
+            seed=seed,
+            traffic=traffic,
+            render_mode=render_mode,
+            scenario=scenario,
+        )
         self.intent_mode = intent_mode
         # keys are object ids; we store the object too so a reused id cannot alias.
         self.known_intents: dict[int, tuple[object, np.ndarray]] = {}
@@ -227,6 +291,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         self.known_intents.clear()
         self.intent_requests = 0
         raw_obs = self._reset_raw(**kwargs)
+        self._apply_scenario(reset=True)
         # random and all preload intents; manual waits for the query dqn.
         if self.intent_mode == "random":
             self._random_reveal()

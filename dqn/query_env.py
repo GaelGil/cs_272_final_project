@@ -24,6 +24,7 @@ class IntentQueryEnv:
         query_cost: float = 0.05,
         device: str = "cpu",
         render_mode=None,
+        scenario: str = "default",
     ):
         self.device = torch.device(device)
         self.query_cost = float(query_cost)
@@ -32,6 +33,7 @@ class IntentQueryEnv:
             traffic=traffic,
             render_mode=render_mode,
             intent_mode="manual",
+            scenario=scenario,
         )
         self.observation_space = self.drive_env.observation_space
         # action 0 means no query; actions 1 to 7 query that visible traffic slot.
