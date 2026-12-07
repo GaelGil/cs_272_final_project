@@ -12,14 +12,14 @@ runs/    checkpoints and logs
 ```
 
 
-## Stack and 
+## Stack and Design
 
 - pytorchrl for the mpc (`MPC_CEM`), the dqn, and replay buffers
 - highwayenv `intersection-v2` for the driving environment
 - gymnasium and legacy gym for the spaces used by pytorchrl
 
 the mpc plans the driving action. the dqn only decides whether to query another
-car before the mpc acts. torchrl calls it ddqn but it is not double q learning. the documenatation confrims this but it was confusing at first.
+car before the mpc acts. pytorchrl calls it ddqn but it is not double q learning. the documenatation confirms this but it was confusing at first.
 
 Train an MPC with all intents, we used 50000 steps on the dgx spark with light traffic, ie 1 car per intersection. We choose all intents so the mpc could learn what the intents mean. This was our main difficulty. 
 
