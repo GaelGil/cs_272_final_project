@@ -33,8 +33,6 @@ def main():
     intent_mode = args.intent_mode
     if args.intent and intent_mode is None:
         intent_mode = "none"
-    if intent_mode is None:
-        intent_mode = None
     cfg = AgentConfig(
         seed=args.seed,
         traffic=args.traffic,

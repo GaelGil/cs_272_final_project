@@ -67,7 +67,6 @@ class IntentQueryEnv:
         )
         self.done.fill_(float(done))
         self.requests += int(revealed)
-        info = dict(info)
         info.update(
             driving_reward=driving_reward,
             query_cost=self.query_cost if revealed else 0.0,
@@ -78,13 +77,3 @@ class IntentQueryEnv:
 
     def close(self):
         self.drive_env.close()
-
-    def render(self):
-        return self.drive_env.render()
-
-    def seed(self, seed=None):
-        return self.drive_env.seed(seed)
-
-    @property
-    def unwrapped(self):
-        return self.drive_env.unwrapped

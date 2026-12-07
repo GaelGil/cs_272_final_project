@@ -8,32 +8,28 @@ import numpy as np
 OBS_ROWS = 10
 FEATURES = ["presence", "x", "y", "vx", "vy", "cos_h", "sin_h"]
 INTENT_FEATURES = ["intent_known", "intent_left", "intent_straight", "intent_right"]
-OBS_WIDTH = len(FEATURES) + len(INTENT_FEATURES)
 VISIBLE_TRAFFIC_SLOTS = (
     7  # intersection observation has one ego row plus 7 traffic rows
 )
 
 
-def _flatten_observation(obs: np.ndarray, rows: int = OBS_ROWS) -> np.ndarray:
+def _flatten_observation(obs: np.ndarray) -> np.ndarray:
     """Flatten and pad/truncate the variable-length Kinematics tensor."""
     arr = np.asarray(obs, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr.reshape(1, -1)
-    if arr.shape[0] < rows:
-        pad = np.zeros((rows - arr.shape[0], arr.shape[1]), dtype=np.float32)
+    if arr.shape[0] < OBS_ROWS:
+        pad = np.zeros((OBS_ROWS - arr.shape[0], arr.shape[1]), dtype=np.float32)
         arr = np.vstack((arr, pad))
-    elif arr.shape[0] > rows:
-        arr = arr[:rows]
+    elif arr.shape[0] > OBS_ROWS:
+        arr = arr[:OBS_ROWS]
     return arr.reshape(-1).copy()
 
 
 class HighwayMPCEnv:
     """single continuous-action intersection-v2 environment."""
 
-    metadata = {"render_modes": ["human", "rgb_array"]}
-
     def __init__(self, seed: int = 0, traffic: bool = False, render_mode=None):
-        self.seed_value = seed
         self._pending_seed = seed
         config = {
             "action": {"type": "ContinuousAction"},
@@ -87,14 +83,6 @@ class HighwayMPCEnv:
 
     def close(self):
         self.env.close()
-
-    def render(self):
-        return self.env.render()
-
-    def seed(self, seed=None):
-        self.seed_value = seed
-        self._pending_seed = seed
-        return [seed]
 
     @property
     def unwrapped(self):

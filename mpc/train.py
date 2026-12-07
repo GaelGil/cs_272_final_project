@@ -152,7 +152,7 @@ def main():
             and buffer.size >= cfg.mini_batch_size
         ):
             actor.train()
-            for epoch in range(cfg.mb_epochs):
+            for _ in range(cfg.mb_epochs):
                 batches = buffer.generate_batches(
                     num_mini_batch=1,
                     mini_batch_size=cfg.mini_batch_size,
