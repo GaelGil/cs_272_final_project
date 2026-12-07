@@ -22,7 +22,7 @@ def parse_args():
     p.add_argument(
         "--scenario",
         default="default",
-        help="comma-separated env modifiers: traffic, fast, tailgate",
+        help="default or comma-separated modifiers: traffic, fast, tailgate",
     )
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()

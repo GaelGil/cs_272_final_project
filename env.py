@@ -15,6 +15,7 @@ VISIBLE_TRAFFIC_SLOTS = (
 )
 
 # scenario modifiers can be combined, e.g. "traffic,fast".
+# non-default scenarios also turn traffic on.
 SCENARIO_MODIFIERS = {"default", "traffic", "fast", "tailgate"}
 TRAFFIC_COUNT = 12
 TRAFFIC_SPAWN = 1.0
