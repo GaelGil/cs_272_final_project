@@ -37,7 +37,7 @@ def main():
     load_checkpoint(actor, args.checkpoint, device)
     actor.eval()
 
-    successes = crashes = 0
+    successes = crashes = timeouts = 0
     returns, lengths, requests = [], [], []
     for episode in range(args.episodes):
         obs = env.reset()
@@ -56,6 +56,7 @@ def main():
                 break
         successes += int(bool(info.get("is_success", False)))
         crashes += int(bool(info.get("crashed", False)))
+        timeouts += int(bool(info.get("timeout", False)))
         returns.append(total)
         lengths.append(steps)
         requests.append(info["episode_requests"])
@@ -68,6 +69,7 @@ def main():
     print(
         f"success_rate={successes / args.episodes:.2f} "
         f"crash_rate={crashes / args.episodes:.2f} "
+        f"timeout_rate={timeouts / args.episodes:.2f} "
         f"mean_return={np.mean(returns):.2f} mean_steps={np.mean(lengths):.1f} "
         f"mean_requests={np.mean(requests):.2f}"
     )

@@ -7,6 +7,11 @@ import torch
 from env import VISIBLE_TRAFFIC_SLOTS, IntentHighwayMPCEnv
 from mpc.agent import AgentConfig, build_actor, build_algorithm, load_checkpoint
 
+# terminal bonuses are additive on top of highwayenv's own arrival and crash rewards.
+SUCCESS_BONUS = 5.0
+CRASH_PENALTY = 10.0
+TIMEOUT_PENALTY = 2.0
+
 
 class IntentQueryEnv:
     """one dqn action buys intent information, then the frozen mpc drives once."""
@@ -69,13 +74,26 @@ class IntentQueryEnv:
         )
         self.done.fill_(float(done))
         self.requests += int(revealed)
+        success = bool(info.get("is_success", False))
+        crashed = bool(info.get("crashed", False))
+        # a truncated episode that neither arrived nor crashed is a timeout.
+        timeout = bool(done and not success and not crashed)
+        reward = (
+            driving_reward
+            + SUCCESS_BONUS * success
+            - CRASH_PENALTY * crashed
+            - TIMEOUT_PENALTY * timeout
+            - (self.query_cost if revealed else 0.0)
+        )
         info.update(
             driving_reward=driving_reward,
             query_cost=self.query_cost if revealed else 0.0,
             revealed_intent=bool(revealed),
             episode_requests=self.requests,
+            timeout=timeout,
+            shaped_reward=reward,
         )
-        return next_obs, driving_reward - info["query_cost"], done, info
+        return next_obs, reward, done, info
 
     def close(self):
         self.drive_env.close()
