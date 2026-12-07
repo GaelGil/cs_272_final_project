@@ -8,6 +8,7 @@
 \usepackage{cuted}
 \usepackage[hidelinks]{hyperref}
 \begin{document}
+\raggedbottom
 \title{Communication-Efficient World Models for Connected Driving}
 \author{ \IEEEauthorblockN{Gael Gil}
 \IEEEauthorblockA{ Department of Linguistics and Language Development \\ San Jose State University \\ gael.gil@sjsu.edu }
@@ -16,46 +17,93 @@
 \maketitle
 \begin{strip}
 \centering
-\begin{minipage}{0.7\textwidth}
+\begin{minipage}{0.85\textwidth}
 \begin{abstract}
-\normalsize
-Turning left through a stop-controlled intersection can prove to be difficult for an autonomous vehicle (AV) since it must consider the varied timing and speed of other cars with very limited information. We study an environment where the AV can ask nearby cars for their intended action, but every query comes with a cost. The goal is to cross safely while asking as little as possible. We build on top of the \texttt{highway-env} intersection environment and add intent arrows, so when a car is asked for intent, the car reveals whether it will turn left, turn right, go straight, or yield. A learned world model predicts the next latent state, reward, termination, and crash probability. A random shooting model predictive controller (MPC) uses that model to choose among \textsc{Slower}, \textsc{Idle}, and \textsc{Faster}. A deep Q-network (DQN) decides how many of the closest cars to query. We describe the environment, models, and training pipeline, and report preliminary training behavior.
+Turning left through a stop-controlled intersection can prove to be difficult for an autonomous vehicle (AV) since it must consider the varied timing and speed of other cars with very limited information. The goal is to cross safely while asking as little as possible as each query comes with a cost. We build on top of the \texttt{highway-env} intersection environment and add intent arrows, so when a car is asked for intent, the car reveals whether it will turn left, turn right, go straight, or yield. We implement a random shooting model predictive controller (MPC) coupled with a learned image-based world model that predicts the next latent state, reward, termination, and crash probability. The MPC uses this model to choose among \textsc{Slower}, \textsc{Idle}, and \textsc{Faster}. A deep Q-network (DQN) decides how many of the closest cars to query. We also implement and compare another learned world model of \texttt{highway-env} Kinematics observations, which predicts reward and the next state given an action, the current state, and attached intents. A cross-entropy method (CEM) MPC uses the model to choose continuous driving actions. At each step, a double deep Q-network (DDQN) is used to decide if it should query one of the seven nearest cars. We describe the environment, models, and training pipeline, and report our final results for both models.
 \end{abstract}
 \begin{IEEEkeywords}
-\normalsize
 autonomous driving, intent communication, world models, model predictive control, deep Q-learning
 \end{IEEEkeywords}
 \end{minipage}
 \end{strip}
 \section{Introduction}
-A left turn at a stop controlled intersection is a useful test of decision making under uncertainty. The ego vehicle must decide when to enter, how fast to cross, and how much room to leave for other cars that may turn, go straight, or drive aggressively. The number of cars, their speeds, and their intentions change between episodes, so a fixed rule is unlikely to work.
+A left turn at a stop-controlled intersection is a useful test of decision making under uncertainty. The ego vehicle must decide when to enter, how fast to cross, and how much room to leave for other cars that may turn, go straight, or drive aggressively. The number of cars, their speeds, and their intentions change between episodes, so a fixed rule is unlikely to work.
 
-One way to reduce this uncertainty is to ask. If the AV could query other cars' intent, it could plan with fewer guesses. The catch is that each query has a price. We therefore treat communication as part of control: the agent chooses both a driving action and a number of requests, and is rewarded for safe crossings and penalized per request. Our contribution is a runnable pipeline with a custom intersection environment, a learned world model in two observation modes, an MPC driving agent, and a DQN request policy.
+If the AV could query other cars' intent, it could plan with fewer guesses. The catch is that each query has a price. We therefore treat communication as part of control: the agent chooses both a driving action and a number of requests, and is rewarded for safe crossings and penalized per request. Our contribution is a runnable pipeline with a custom intersection environment, a learned world model in two observation modes, an MPC driving agent, a DQN request policy, and a CEM MPC coupled with a DDQN request policy. This repository can be found on GitHub\cite{repo}.
 \section{Related Work}
-Our environment extends \texttt{highway-env} \cite{leurent2018highwayenv}, which provides the intersection layout, traffic generation, and base driving actions. Model based reinforcement learning learns a dynamics model and then plans or trains a policy inside it \cite{ha2018worldmodels,nagabandi2018neural}. Visual world models have been used to plan from images \cite{finn2017deep}. Random shooting MPC is simple and effective when the model is fast to evaluate \cite{richards2005robust}. For the request policy we follow the DQN implementation from Stable-Baselines3 \cite{raffin2021stable}. Work on planning with human intent \cite{sadigh2016planning} motivates the idea that knowing other drivers' plans can change the ego action. CarDreamer shares each vehicle's planned intention or waypoints, similar to turn signals, to improve world-model driving in CARLA \cite{gao2024cardreamer}.
-\section{Background}
-We model the task as a partially observable Markov decision process. At each step the agent receives an observation $o_t$, chooses a driving action $a_t$ and a request count $q_t$, and receives a reward $r_t$. A world model maps $o_t$ to a latent state $z_t$ and predicts the next latent state and task signals. The MPC samples action sequences, rolls them out in the model, and keeps the best one. The DQN maps the current frame to a request count.
+Our environment extends \texttt{highway-env} \cite{leurent2018highwayenv}. Model-based reinforcement learning learns a dynamics model and then plans a policy inside it. Visual world models have been used to plan from images \cite{finn2017deep}. For the request policy we follow the DQN implementation from Stable-Baselines3 \cite{raffin2021stable}. Work on planning with human intent motivates the idea that knowing other drivers' plans can change the ego action. CarDreamer shares each vehicle's planned intention or waypoints, similar to turn signals, to improve world-model driving in CARLA \cite{gao2024cardreamer}.
 \section{Methodology}
 \subsection{Problem Formulation}
-Let $q_t \in \{0,\dots,10\}$ be the number of closest visible cars queried and let $a_t \in \{\textsc{Slower},\textsc{Idle},\textsc{Faster}\}$ be the driving action. The agent maximizes
+We model the task as a partially observable Markov decision process.
+Let $q_t \in \{0,\dots,7\}$ be the queried car, and the CEM MPC chooses a continuous driving action $a_t \in [-1,1]^2$.  The agent maximizes
 \begin{equation}
-\mathbb{E}\left[\sum_{t=0}^{T}\gamma^{t}\left(r_t - c\,q_t\right)\right],
+\mathbb{E}\left[\sum_{t=0}^{T}\gamma^{t}\left(r_t - c\,n_t\right)\right],
 \end{equation}
-where $r_t$ is the environment reward and $c$ is the cost per requested car. The environment subtracts $c$ inside the reward, so the DQN sees the price of its request. The default cost is $c=0.2$. A crash is penalized separately by the planner, which uses a terminal crash reward of $-5.0$ during rollout.
+where $r_t$ is the environment reward and $c$ is the cost per requested car. The environment subtracts $c$ inside the reward, so the DQN sees the price of its request. The default cost is $c=0.05$, the crash penalty is $-5.0$, and $n_t$ is the number of new intents.
 \subsection{Environment}
-\texttt{CustomEnv} in \texttt{env/intersection.py} subclasses the \texttt{highway-env} \texttt{IntersectionEnv} and registers as \texttt{cs272-intent-intersection-v0}. Its main addition is an intent arrow drawn for a queried vehicle, following the intention-sharing idea from CarDreamer \cite{gao2024cardreamer}. Replies are \texttt{left}, \texttt{right}, \texttt{proceed}, or \texttt{yield}. The action space is a dictionary with a driving action and a request count from $0$ to \texttt{max\_requestable\_vehicles}, which is $10$ by default. The observation space has the base observation and a $(10,5)$ message vector. The ego vehicle begins at full speed and decides whether to wait or to go. We use ten cars with speeds drawn from $\mathcal{N}(8,1)$ and clipped to $[2,10]$m/s, and $20$ second episodes. The settings live in \texttt{env\_config.py}.
-\subsection{World Model}
-The world model in \texttt{mpc/world\_model.py} takes two $84\times84$ frames and applies three convolutional layers to encode them as a 128-dimensional latent state. An MLP then predicts the subsequent latent state for each action, and multiple heads are used to predict episode endings, vehicle crashes, and reward. We train both a plain world model along with an intent-based version of the world model with 1500 episodes of random requests of always-\textsc{Faster}, always-\textsc{Slower}, random driving, and random braking. The models use image, reward, crash, and done losses for training. The plain world model takes in the images with each queried car's intent arrows, and the intent-based world model accepts the same images along with numbers that represent the car's reply.
-\subsection{Planner}
-The driving agent in \texttt{mpc/planner.py} is a random shooting MPC. It samples $256$ action sequences with a horizon of $4$, rolls each one through the world model, and scores it with predicted reward and crash probability. It returns the first action of the best sequence and supports both observation modes.
+For our random shooting MPC, we extend \texttt{highway-env}'s intersection and implement an intent arrow drawn for a queried vehicle, following the intention-sharing idea from CarDreamer \cite{gao2024cardreamer}. Instead of intent arrows, our CEM MPC (now using \texttt{highway-env}'s \texttt{intersection-v2}) uses intents encoded as numbers and attaches these numbers to each state encoding with each representing the positions and speeds of one of the seven closest cars. Replies are \texttt{left}, \texttt{right}, and \texttt{straight} for the CEM.
+\subsection{World Model and Planner}
+For the random shooting MPC, we train both a plain world model and an intent-based version of the world model on $1500$ episodes of random requests of always-\textsc{Faster}, always-\textsc{Slower}, random driving, and random braking. The plain world model takes in the images with each queried car's intent arrows, and the intent-based world model accepts the same images along with numbers that represent the car's reply. We use PyTorchRL \cite{bou2021pytorchrl} to sample $256$ action sequences with a horizon of $4$. The first action of the best sequence is returned after scoring is done based on predicted reward and crash probability. The CEM world model takes in a 110-dimensional state consisting of each car's vector along with the attached intent. We train this model for $50k$ steps during which it learns with every car's intent. The CEM planner \cite{pytorchrl_mpc} samples $16$ action sequences and returns the mean of the best $4$.
 \subsection{Request Policy}
-The request policy in \texttt{request\_policy/} follows the Stable-Baselines3 DQN implementation \cite{raffin2021stable} over the $11$ request counts. The Q-network takes an $84\times84$ frame, applies three convolutional layers with layer normalization, and outputs one value per count. It uses a replay buffer, a target network, Huber loss, gradient clipping, and $\epsilon$-greedy exploration. During training the DQN picks the request count, the MPC picks the driving action, and the environment returns the combined reward.
+For our random shooting MPC image-based approach, the Q-network takes an $84\times84$ frame, applies three convolutional layers with layer normalization, and outputs one value per count. It uses a replay buffer, a target network, Huber loss, gradient clipping, and $\epsilon$-greedy exploration. During training the DQN picks the request count, the MPC picks the driving action, and the environment returns the combined reward.
+For our CEM MPC kinematics approach, we train a DDQN that determines when to query a car for its intent. It consists of an MLP for the Q-network, and it is made up of $3$ hidden layers with $256$ units. We initially trained it on $\text{driving reward} - \text{query cost}$ from (1), but it performed quite poorly. Instead, we trained it with the reward $r_t + 5\,\text{success} - 10\,\text{crash} - 2\,\text{timeout} - c\,n_t$ for $50k$ steps.
 \section{Experiments}
-For evaluations, we record the number of arrivals, crashes, and timeouts along with mean reward throughout 100 episodes with new seeds. always-\textsc{Faster} and always-\textsc{Slower} baselines.
+For random shooting, we evaluate both the plain and the intent-based world models over $100$ episodes. We use always-\textsc{Faster} and always-\textsc{Slower} baselines to compare the MPC to. \textsc{All}, \textsc{Closest}, and \textsc{Never} request patterns are used in the evaluation, and the plain model is also evaluated with the \textsc{DQN}. For CEM MPC, we evaluate using \textsc{ALL}, \textsc{RANDOM}, \textsc{NONE}, and \textsc{DDQN} request patterns over $300$ episodes for each. We record the number of arrivals, crashes, timeouts, and mean reward. We also evaluate the CEM MPC with high traffic, high speeds, tailgating, and all of these conditions combined.
 \section{Results}
-
+\begin{table}[t]
+\centering
+\caption{CEM MPC, 300 episodes, $c=0.05$}
+\label{tab:CEM}
+\small
+\begin{tabular}{lcccc}
+\hline
+Queries & Success & Crash & Return & Requests/episode \\
+\hline
+\textsc{All} & 0.80 & 0.06 & 0.57 & 4.93 \\
+\textsc{Random} & 0.75 & 0.08 & 0.97 & 3.52 \\
+\textsc{None} & 0.56 & 0.13 & 1.15 & 0.00 \\
+DDQN & 0.75 & 0.10 & 0.87 & 3.50 \\
+\hline
+\end{tabular}
+\end{table}
+\begin{table}[t]
+\centering
+\caption{CEM MPC crash rate, 300 episodes}
+\label{tab:CEMcrash}
+\small
+\begin{tabular}{lcccc}
+\hline
+Setting & \textsc{All} & \textsc{Random} & \textsc{None} & DDQN \\
+\hline
+Default & 0.06 & 0.08 & 0.13 & 0.10 \\
+High traffic & 0.18 & 0.25 & 0.29 & 0.23 \\
+High speeds & 0.04 & 0.11 & 0.16 & 0.12 \\
+Tailgating & 0.13 & 0.09 & 0.14 & 0.11 \\
+All at once & 0.18 & 0.23 & 0.26 & 0.25 \\
+\hline
+\end{tabular}
+\end{table}
+\begin{table}[t]
+\centering
+\caption{Request strategies, Random shooting MPC $H{=}4$, $\lambda{=}5$, $c=0.2$, 100 episodes. Drive does not include $c$}
+\label{tab:request}
+\begin{tabular}{clcccc}
+\hline
+Model & Strategy & Reward & Drive & Crash & Asked \\
+\hline
+Plain & Never ask & 3.76 & 3.76 & 43 & 0.0 \\
+Plain & Ask closest & 1.59 & 3.61 & 43 & 10.1 \\
+Plain & Ask all & $-3.30$ & 3.66 & 44 & 34.8 \\
+Plain & DQN & 3.76 & 3.76 & 43 & 0.0 \\
+Intent & Never ask & 3.85 & 3.85 & 54 & 0.0 \\
+Intent & Ask closest & 2.24 & 3.62 & 56 & 6.9 \\
+Intent & Ask all & $-0.48$ & 3.76 & 52 & 21.2 \\
+\hline
+\end{tabular}
+\end{table}
+In Table~\ref{tab:CEM}, crash rate is noticeably reduced with intents shown, and the DDQN requests less and learns that intents are helpful. The results are close to \textsc{Random}, and this trend persists in  Table~\ref{tab:CEMcrash}. Table~\ref{tab:request} with the random shooting MPC shows that querying improved neither crash rate nor reward, thus leading the DQN to choose \textsc{never ask} for the plain model.
 \section{Conclusion}
-We presented a cost aware intent query pipeline for an autonomous left turn. The environment adds requestable intent arrows to a standard intersection, a learned world model supports random shooting MPC for driving, and a DQN learns when to spend requests. Preliminary training shows the policy can cut communication sharply while reward improves.
+Our environment adds requestable intent arrows to a standard intersection, a learned world model supports random shooting MPC for driving, and a DQN determines when to spend requests. Although the number of crashes decreased, the intent replies did not improve driving, which ultimately led the request policy to settle on \textsc{never ask}. Our kinematics-based DDQN learned to query less while also learning that intents can be helpful, but it was ultimately not able to correctly request intent when most needed.
 \bibliographystyle{IEEEtran}
 \bibliography{references}
 \end{document}
