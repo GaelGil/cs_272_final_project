@@ -17,10 +17,12 @@ def parse_args():
     p.add_argument(
         "--intent-mode",
         choices=("none", "random", "all"),
-        help="Intent information: none, training like random, or all visible cars",
+        help="intent information: none (manual, no reveals), random, or all",
     )
     p.add_argument(
-        "--intent", action="store_true", help="Deprecated alias for --intent-mode none"
+        "--intent",
+        action="store_true",
+        help="keep the manual intent observation without revealing anything",
     )
     p.add_argument("--query-cost", type=float, default=0.05)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -33,6 +35,8 @@ def main():
     intent_mode = args.intent_mode
     if args.intent and intent_mode is None:
         intent_mode = "none"
+    # here `none` maps to the manual intent env, which keeps the
+    # 110-dim observation but reveals nothing.
     cfg = AgentConfig(
         seed=args.seed,
         traffic=args.traffic,

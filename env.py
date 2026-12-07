@@ -5,7 +5,9 @@ import gymnasium as gym
 import highway_env  # noqa: F401  (registers the environments)
 import numpy as np
 
+# fixed row count so the observation shape does not change with traffic.
 OBS_ROWS = 10
+# each kinematics row holds these 7 features; intent envs append intent features after them.
 FEATURES = ["presence", "x", "y", "vx", "vy", "cos_h", "sin_h"]
 INTENT_FEATURES = ["intent_known", "intent_left", "intent_straight", "intent_right"]
 VISIBLE_TRAFFIC_SLOTS = (
@@ -14,10 +16,11 @@ VISIBLE_TRAFFIC_SLOTS = (
 
 
 def _flatten_observation(obs: np.ndarray) -> np.ndarray:
-    """Flatten and pad/truncate the variable-length Kinematics tensor."""
+    """flatten and pad/truncate the variable-length kinematics tensor."""
     arr = np.asarray(obs, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr.reshape(1, -1)
+    # pad missing vehicle rows with zeros so pytorchrl sees a fixed shape.
     if arr.shape[0] < OBS_ROWS:
         pad = np.zeros((OBS_ROWS - arr.shape[0], arr.shape[1]), dtype=np.float32)
         arr = np.vstack((arr, pad))
@@ -57,6 +60,7 @@ class HighwayMPCEnv:
         )
 
     def _reset_raw(self, **kwargs):
+        # use the constructor seed only on the first reset.
         if self._pending_seed is not None and "seed" not in kwargs:
             kwargs["seed"] = self._pending_seed
         self._pending_seed = None
@@ -70,9 +74,11 @@ class HighwayMPCEnv:
     def _step_raw(self, action):
         action = np.asarray(action, dtype=np.float32).reshape(2)
         obs, reward, terminated, truncated, info = self.env.step(action)
+        # highwayenv splits term and trunc; pytorchrl expects one done flag.
         done = bool(terminated or truncated)
         info = dict(info or {})
         rewards = info.get("rewards", {})
+        # surface success and crash as stable info keys for evaluation.
         info["is_success"] = bool(rewards.get("arrived_reward", 0.0) > 0.0)
         info["crashed"] = bool(info.get("crashed", False))
         return obs, float(reward), done, info
@@ -86,11 +92,12 @@ class HighwayMPCEnv:
 
     @property
     def unwrapped(self):
+        # the intent env reaches road and observation internals through this.
         return self.env.unwrapped
 
 
 class IntentHighwayMPCEnv(HighwayMPCEnv):
-    """MPC environment that reveals a fixed route label only after a query.
+    """an mpc environment that reveals a fixed route label only after a query.
 
     ``intent_mode`` is ``manual`` for the DQN-controlled environment,
     ``random`` for partial information, and ``all`` for an oracle evaluation.
@@ -107,9 +114,11 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
             raise ValueError("intent_mode must be 'manual', 'random', or 'all'")
         super().__init__(seed=seed, traffic=traffic, render_mode=render_mode)
         self.intent_mode = intent_mode
+        # keys are object ids; we store the object too so a reused id cannot alias.
         self.known_intents: dict[int, tuple[object, np.ndarray]] = {}
         self.intent_requests = 0
         self._query_rng = np.random.default_rng(seed)
+        # the intent env widens each row from 7 features to 11.
         self.observation_space = old_gym.spaces.Box(
             low=-np.inf,
             high=np.inf,
@@ -118,7 +127,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         )
 
     def _visible_objects(self):
-        """Match HighwayEnv's sorted Kinematics observation order exactly."""
+        """match HighwayEnv's sorted Kinematics observation order exactly."""
         road = self.unwrapped.road
         observation = self.unwrapped.observation_type
         if road is None:
@@ -143,7 +152,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
 
     @staticmethod
     def route_label(vehicle) -> str | None:
-        """Map this intersection route to a fixed left/straight/right label."""
+        """map this intersection route to a fixed left/straight/right label."""
         entry = exit_ = None
         for start, end, _ in getattr(vehicle, "route", None) or []:
             if start.startswith("o") and end.startswith("ir"):
@@ -164,9 +173,10 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         )
 
     def reveal_intent(self, slot: int) -> bool:
-        """Remember one visible traffic car's destination; return whether it was new."""
+        """remember one visible traffic car's destination; return whether it was new."""
         if not 1 <= int(slot) <= VISIBLE_TRAFFIC_SLOTS:
             return False
+        # slot 1 is the first traffic row, matching the intent observation offset.
         objects = self._visible_objects()
         index = int(slot) - 1
         if index >= len(objects) or not self._is_vehicle_with_intent(objects[index]):
@@ -187,6 +197,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
             for slot, obj in enumerate(self._visible_objects(), start=1)
             if self._intent_vector(obj) is not None and not self._intent_is_known(obj)
         ]
+        # include zero so some steps reveal nothing.
         choice = int(self._query_rng.integers(len(eligible) + 1))
         if choice:
             self.reveal_intent(eligible[choice - 1])
@@ -199,7 +210,9 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         raw = np.asarray(raw_obs, dtype=np.float32).reshape(-1, len(FEATURES))
         base = np.zeros((OBS_ROWS, len(FEATURES)), dtype=np.float32)
         base[: min(len(raw), OBS_ROWS)] = raw[:OBS_ROWS]
+        # intent columns are appended after the kinematics columns.
         intent = np.zeros((OBS_ROWS, len(INTENT_FEATURES)), dtype=np.float32)
+        # row zero is the ego vehicle; traffic rows start at slot 1.
         for slot, obj in enumerate(self._visible_objects(), start=1):
             if slot > VISIBLE_TRAFFIC_SLOTS or not self._intent_is_known(obj):
                 continue
@@ -207,13 +220,14 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
         return np.concatenate((base, intent), axis=1).reshape(-1).copy()
 
     def current_observation(self) -> np.ndarray:
-        """Return the current partial-intent observation without advancing time."""
+        """return the current partial-intent observation without advancing time."""
         return self._intent_observation(self.unwrapped.observation_type.observe())
 
     def reset(self, **kwargs):
         self.known_intents.clear()
         self.intent_requests = 0
         raw_obs = self._reset_raw(**kwargs)
+        # random and all preload intents; manual waits for the query dqn.
         if self.intent_mode == "random":
             self._random_reveal()
         elif self.intent_mode == "all":
@@ -222,6 +236,7 @@ class IntentHighwayMPCEnv(HighwayMPCEnv):
 
     def step(self, action):
         raw_obs, reward, done, info = self._step_raw(action)
+        # reveal after the move so the intent matches the new observation.
         if not done:
             if self.intent_mode == "random":
                 self._random_reveal()

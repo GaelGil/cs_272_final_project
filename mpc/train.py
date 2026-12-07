@@ -1,3 +1,5 @@
+"""train the model-based mpc agent on intersection-v2."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,6 +12,8 @@ import torch
 from .agent import AgentConfig, build_buffer, build_runtime, save_checkpoint
 
 
+# cli args keep training configurable on the dgx server,
+# where we can't edit files on the fly.
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--steps", type=int, default=20_000)
@@ -51,6 +55,7 @@ def main():
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
+    # pick the default checkpoint name from the intent mode.
     if args.checkpoint is None:
         args.checkpoint = (
             "runs/intent_mpc_label_all.pt"
@@ -94,6 +99,7 @@ def main():
     print(f"obs_space={envs.observation_space} action_space={envs.action_space}")
 
     obs = envs.reset()
+    # pytorchrl expects tensors for done and rhs even though mpc_cem is not recurrent.
     done = torch.zeros((1, 1), dtype=torch.float32, device=device)
     rhs = torch.zeros((1, 1), dtype=torch.float32, device=device)
     checkpoint_dir = os.path.dirname(args.checkpoint)
@@ -106,6 +112,7 @@ def main():
     episode_count = 0
 
     for step in range(1, args.steps + 1):
+        # explore with random actions until the dynamics model has enough data.
         if step <= cfg.start_steps:
             action = np.random.uniform(-1.0, 1.0, size=(1, 2)).astype(np.float32)
             next_rhs = rhs
@@ -120,6 +127,7 @@ def main():
 
         next_obs, reward, next_done, infos = envs.step(action)
 
+        # store one transition for dynamics model training.
         sample = {
             "Observation": obs,
             "RecurrentHiddenStates": rhs,
@@ -146,6 +154,7 @@ def main():
             episode_return = 0.0
             rhs = torch.zeros_like(rhs)
 
+        # fit the learned dynamics model on replay batches.
         if (
             step > cfg.start_steps
             and step % cfg.update_every == 0
@@ -174,6 +183,7 @@ def main():
                 f"buffer={buffer.size:6d} elapsed={elapsed:7.1f}s"
             )
 
+        # save periodically so remote runs can be stopped and evaluated.
         if args.save_every and step % args.save_every == 0:
             save_checkpoint(actor, args.checkpoint)
             print(f"saved {args.checkpoint}")

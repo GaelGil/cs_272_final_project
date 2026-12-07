@@ -9,7 +9,7 @@ from mpc.agent import AgentConfig, build_actor, build_algorithm, load_checkpoint
 
 
 class IntentQueryEnv:
-    """One DQN action buys intent information, then the frozen MPC drives once."""
+    """one dqn action buys intent information, then the frozen mpc drives once."""
 
     def __init__(
         self,
@@ -29,6 +29,7 @@ class IntentQueryEnv:
             intent_mode="manual",
         )
         self.observation_space = self.drive_env.observation_space
+        # action 0 means no query; actions 1 to 7 query that visible traffic slot.
         self.action_space = old_gym.spaces.Discrete(VISIBLE_TRAFFIC_SLOTS + 1)
         cfg = AgentConfig(seed=seed, traffic=traffic, intent_mode="manual")
         self.mpc_actor = build_actor(
@@ -53,6 +54,7 @@ class IntentQueryEnv:
     def step(self, request):
         slot = int(np.asarray(request).reshape(-1)[0])
         revealed = self.drive_env.reveal_intent(slot)
+        # the mpc plans from the observation after the reveal.
         mpc_obs = torch.as_tensor(
             self.drive_env.current_observation(),
             dtype=torch.float32,

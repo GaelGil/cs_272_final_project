@@ -12,6 +12,8 @@ from .agent import build_query_dqn, greedy_query_action
 from .query_env import IntentQueryEnv
 
 
+# cli args keep training configurable on the dgx server,
+# where we can't edit files on the fly.
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mpc-checkpoint", default="runs/intent_mpc_label_random.pt")
@@ -39,6 +41,7 @@ def main():
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
+    # the env wraps the frozen mpc and charges a cost for each new reveal.
     env = IntentQueryEnv(
         mpc_checkpoint=args.mpc_checkpoint,
         seed=args.seed,
@@ -46,6 +49,7 @@ def main():
         query_cost=args.query_cost,
         device=args.device,
     )
+    # the ddqn sees the intent observation and picks a query action.
     actor, algorithm, buffer = build_query_dqn(
         env.observation_space, env.action_space, device, lr=args.lr
     )
@@ -60,6 +64,7 @@ def main():
     for step in range(1, args.steps + 1):
         obs_t = as_tensor(obs, device)
         done_t = torch.zeros((1, 1), dtype=torch.float32, device=device)
+        # explore with random queries before the ddqn is trained.
         if step <= algorithm.start_steps or np.random.random() < algorithm.epsilon:
             action = env.action_space.sample()
         else:
@@ -69,6 +74,7 @@ def main():
         next_done_t = torch.full(
             (1, 1), float(done), dtype=torch.float32, device=device
         )
+        # store one query decision transition for ddqn training.
         sample = {
             "Observation": obs_t,
             "RecurrentHiddenStates": {},
@@ -82,6 +88,7 @@ def main():
         buffer.insert_transition(sample)
         episode_return += reward
 
+        # update the ddqn from a replay batch.
         if (
             step > algorithm.start_steps
             and step % algorithm.update_every == 0
@@ -110,6 +117,7 @@ def main():
 
         if step % 1_000 == 0:
             print(f"step={step:6d} loss={last_loss:.4f} buffer={buffer.size:6d}")
+        # save periodically so remote runs can be stopped and evaluated.
         if args.save_every and step % args.save_every == 0:
             save_checkpoint(actor, args.checkpoint)
             print(f"saved {args.checkpoint}")

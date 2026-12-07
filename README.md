@@ -1,41 +1,39 @@
-# Intersection Intent Query
+# intersection intent query
 
-An MPC drives through HighwayEnv's `intersection-v2`. A DDQN decides when it is
+an mpc drives through highwayenv's `intersection-v2`. a ddqn decides when it is
 worth paying to reveal another traffic car's fixed intent: left, straight, or
 right.
 
 ```text
-env.py   shared HighwayEnv and intent-observation code
-mpc/     MPC agent, training, evaluation, and smoke check
-dqn/     intent-query environment, DDQN, training, and evaluation
+env.py   shared highwayenv and intent-observation code
+mpc/     mpc agent, training, and evaluation
+dqn/     intent-query environment, ddqn, training, and evaluation
 runs/    checkpoints and logs
 ```
 
-Use Python 3.11 and install the locked environment with `uv sync`.
+use python 3.11 and install the locked environment with `uv sync`.
 
-Train an MPC with all intents:
+train an mpc with all intents:
 
 ```bash
 python -m mpc.train --traffic --intent-all --steps 50000 --device cuda
 ```
 
-Evaluate it:
+evaluate it:
 
 ```bash
-python -m mpc.evaluate --checkpoint runs/intent_mpc_label_all_dgx.pt \
+python -m mpc.evaluate --checkpoint runs/intent_mpc_label_all.pt \
   --traffic --intent-mode random --episodes 300 --query-cost 0.05
 ```
-to change driving with different intent policies just use `--intent-mode (random, all, none)`
 
-Train and evaluate the intent query DDQN:
+use `--intent-mode none|random|all` to change how much intent the mpc sees.
+
+train and evaluate the intent query ddqn:
 
 ```bash
-python -m dqn.train_query_dqn --traffic --device cuda \
-  --mpc-checkpoint runs/intent_mpc_label_all_dgx.pt
-python -m dqn.evaluate_query --traffic --device cuda \
-  --mpc-checkpoint runs/intent_mpc_label_all_dgx.pt \
+python -m dqn.train --traffic --device cuda \
+  --mpc-checkpoint runs/intent_mpc_label_all.pt
+python -m dqn.evaluate --traffic --device cuda \
+  --mpc-checkpoint runs/intent_mpc_label_all.pt \
   --checkpoint runs/intent_query_ddqn.pt --episodes 300
 ```
-
-
-Evaluate random

@@ -38,12 +38,12 @@ def make_vec_env(
     log_dir: str | None = None,
     intent_mode: str = "none",
 ):
-    """create a one environment pytorchrl VecEnv and its old gym spaces."""
+    """create a single-environment pytorchrl VecEnv and its old gym spaces."""
     env_cls = IntentHighwayMPCEnv if intent_mode != "none" else HighwayMPCEnv
     env_kwargs = {"seed": seed, "traffic": traffic}
     if intent_mode != "none":
         env_kwargs["intent_mode"] = intent_mode
-    # VecEnv.create_factory returns (make_vec_env, action_space, observation_space).
+    # the factory returns (make_vec_env, action_space, observation_space).
     factory, action_space, observation_space = VecEnv.create_factory(
         env_fn=env_cls,
         env_kwargs=env_kwargs,
